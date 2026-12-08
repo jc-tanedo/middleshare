@@ -97,24 +97,17 @@ final class SitePreferences {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                             .setOnClickListener(
                                     v -> {
-                                        String input = domain.getText().toString().trim();
-                                        String host =
-                                                Settings.videoHost(
-                                                        input.contains("://")
-                                                                ? input
-                                                                : "https://" + input);
-                                        if (host == null || host.isBlank()) {
-                                            domain.setError(
-                                                    activity.getString(R.string.invalid_domain));
-                                            return;
+                                        try {
+                                            Settings.saveSiteQuality(
+                                                    activity,
+                                                    existingHost,
+                                                    domain.getText().toString(),
+                                                    SITE_QUALITIES[
+                                                            quality.getSelectedItemPosition()]);
+                                            dialog.dismiss();
+                                        } catch (IllegalArgumentException error) {
+                                            domain.setError(error.getMessage());
                                         }
-                                        if (existingHost != null && !existingHost.equals(host))
-                                            Settings.clearVideoQuality(activity, existingHost);
-                                        Settings.setVideoQuality(
-                                                activity,
-                                                host,
-                                                SITE_QUALITIES[quality.getSelectedItemPosition()]);
-                                        dialog.dismiss();
                                     });
                 });
         dialog.show();

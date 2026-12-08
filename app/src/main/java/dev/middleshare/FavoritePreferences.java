@@ -48,7 +48,7 @@ final class FavoritePreferences {
     }
 
     static void showPicker(Activity activity, Runnable changed) {
-        var apps = ShareDestinations.receivers(activity);
+        var apps = ShareDestinations.catalog(activity);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(
@@ -91,9 +91,9 @@ final class FavoritePreferences {
         AlertDialog shown = dialog.create();
         grid.setOnItemClickListener(
                 (parent, view, which, id) -> {
-                    var app = apps.get(which).activityInfo;
-                    if (!ShareDestinations.receiverAllowed(activity, app)) return;
-                    Settings.setFavorite(activity, new ComponentName(app.packageName, app.name));
+                    var entry = apps.get(which);
+                    if (!entry.isStillAllowed(activity)) return;
+                    Settings.setFavorite(activity, entry.component);
                     changed.run();
                     shown.dismiss();
                 });

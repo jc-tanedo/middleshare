@@ -99,17 +99,17 @@ public class FavoriteShareTest {
         ComponentName batch = new ComponentName("example.batch", "example.batch.Chat");
         receiver(content, Intent.ACTION_SEND, "image/jpeg", true, "Content App");
         receiver(batch, Intent.ACTION_SEND_MULTIPLE, "image/png", false, "Batch App");
-        var apps = ShareDestinations.receivers(context);
+        var apps = ShareDestinations.catalog(context);
         assertEquals(3, apps.size());
         assertEquals(
                 1,
                 apps.stream()
-                        .filter(info -> info.activityInfo.packageName.equals("example.content"))
+                        .filter(entry -> entry.component.getPackageName().equals("example.content"))
                         .count());
         assertEquals(
                 1,
                 apps.stream()
-                        .filter(info -> info.activityInfo.packageName.equals("example.batch"))
+                        .filter(entry -> entry.component.getPackageName().equals("example.batch"))
                         .count());
         var controller = Robolectric.buildActivity(MainActivity.class).setup();
         try {
@@ -117,9 +117,9 @@ public class FavoriteShareTest {
             android.widget.GridView grid =
                     ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.favorite_grid);
             for (int i = 0; i < grid.getCount(); i++) {
-                android.content.pm.ResolveInfo info =
-                        (android.content.pm.ResolveInfo) grid.getAdapter().getItem(i);
-                if (!info.activityInfo.packageName.equals("example.content")) continue;
+                ShareDestinations.DestinationEntry entry =
+                        (ShareDestinations.DestinationEntry) grid.getAdapter().getItem(i);
+                if (!entry.component.getPackageName().equals("example.content")) continue;
                 var cell = grid.getAdapter().getView(i, null, grid);
                 assertEquals("Content App, Chat", cell.getContentDescription());
                 grid.performItemClick(cell, i, i);
@@ -147,8 +147,8 @@ public class FavoriteShareTest {
         assertFalse(info.enabled);
         assertTrue(ShareDestinations.receiverAllowed(context, info));
         assertTrue(
-                ShareDestinations.receivers(context).stream()
-                        .anyMatch(app -> alias.getClassName().equals(app.activityInfo.name)));
+                ShareDestinations.catalog(context).stream()
+                        .anyMatch(app -> alias.equals(app.component)));
         SharedFile file =
                 new SharedFile(
                         context,

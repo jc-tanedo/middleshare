@@ -16,15 +16,11 @@ final class VideoNotifications {
         return Build.VERSION.SDK_INT >= 33
                 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED
-                && !context.getSharedPreferences("video-notifications", Context.MODE_PRIVATE)
-                        .getBoolean("prompted", false);
+                && !Settings.wasNotificationPrompted(context);
     }
 
     static void markPrompted(Context context) {
-        context.getSharedPreferences("video-notifications", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean("prompted", true)
-                .apply();
+        Settings.markNotificationPrompted(context);
     }
 
     static boolean allowed(Context context) {

@@ -468,10 +468,7 @@ public class BackgroundVideoTest {
 
         // Permission grant after completion reposts ready notification.
         gate = new CountDownLatch(1);
-        context.getSharedPreferences("video-notifications", Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .commit();
+        Settings.clearNotificationPrompted(context);
         TransferCoordinator async = coordinator(false);
         TransferCoordinator.setSharedForTests(async);
         TransferSnapshot pending = startAsync(async, TARGET);

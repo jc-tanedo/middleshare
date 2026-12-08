@@ -3,15 +3,43 @@ package dev.middleshare;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 
-/** Validates explicit favorite receivers against the finished payload. */
+/** Discovers and validates eligible Destinations as typed, pre-labeled catalog entries. */
 final class ShareDestinations {
+    static final class DestinationEntry {
+        final ComponentName component;
+        final String receiverLabel;
+        final String appLabel;
+        private final ResolveInfo resolveInfo;
+        private Drawable icon;
+
+        DestinationEntry(PackageManager pm, ComponentName component, ResolveInfo resolveInfo) {
+            this.component = component;
+            this.resolveInfo = resolveInfo;
+            this.receiverLabel = resolveInfo.loadLabel(pm).toString();
+            this.appLabel = resolveInfo.activityInfo.applicationInfo.loadLabel(pm).toString();
+        }
+
+        Drawable loadIcon(PackageManager pm) {
+            if (icon == null) icon = resolveInfo.loadIcon(pm);
+            return icon;
+        }
+
+        boolean isStillAllowed(Context context) {
+            return receiverAllowed(context, resolveInfo.activityInfo);
+        }
+    }
+
     static boolean available(Context context, ComponentName target, Intent payload) {
         if (target == null) return false;
         if (ShareIdentity.isMiddleSharePackage(target.getPackageName())) return false;
@@ -26,7 +54,7 @@ final class ShareDestinations {
         return false;
     }
 
-    static boolean receiverAllowed(Context context, android.content.pm.ActivityInfo activity) {
+    static boolean receiverAllowed(Context context, ActivityInfo activity) {
         return activity != null
                 && activity.name != null
                 && activity.packageName != null
@@ -44,7 +72,7 @@ final class ShareDestinations {
                 || (setting == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && manifestDefault);
     }
 
-    private static boolean componentEnabled(Context context, android.content.pm.ActivityInfo info) {
+    private static boolean componentEnabled(Context context, ActivityInfo info) {
         try {
             // An enabled alias can still report enabled=false from its manifest. This override
             // is also important when a receiver is disabled after the grid has been opened.
@@ -58,8 +86,7 @@ final class ShareDestinations {
         }
     }
 
-    private static boolean applicationEnabled(
-            Context context, android.content.pm.ActivityInfo info) {
+    private static boolean applicationEnabled(Context context, ActivityInfo info) {
         try {
             return enabled(
                     context.getPackageManager().getApplicationEnabledSetting(info.packageName),
@@ -69,9 +96,9 @@ final class ShareDestinations {
         }
     }
 
-    static ArrayList<ResolveInfo> receivers(android.content.Context context) {
-        var pm = context.getPackageManager();
-        var candidates = new LinkedHashMap<ComponentName, ResolveInfo>();
+    static List<DestinationEntry> catalog(Context context) {
+        PackageManager pm = context.getPackageManager();
+        var candidates = new LinkedHashMap<ComponentName, DestinationEntry>();
         for (String mime :
                 new String[] {
                     "image/*",
@@ -97,25 +124,23 @@ final class ShareDestinations {
                     else query.setType(mime);
                     for (ResolveInfo info :
                             pm.queryIntentActivities(query, PackageManager.MATCH_DEFAULT_ONLY)) {
-                        if (!ShareDestinations.receiverAllowed(context, info.activityInfo))
-                            continue;
+                        if (!receiverAllowed(context, info.activityInfo)) continue;
                         var target =
                                 new ComponentName(
                                         info.activityInfo.packageName, info.activityInfo.name);
-                        candidates.put(target, info);
+                        candidates.computeIfAbsent(
+                                target, key -> new DestinationEntry(pm, key, info));
                     }
                 }
             }
         }
         var apps = new ArrayList<>(candidates.values());
         apps.sort(
-                java.util.Comparator.comparing(
-                                (ResolveInfo app) ->
-                                        app.activityInfo.applicationInfo.loadLabel(pm).toString(),
+                Comparator.comparing(
+                                (DestinationEntry entry) -> entry.appLabel,
                                 String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(
-                                app -> app.loadLabel(pm).toString(),
-                                String.CASE_INSENSITIVE_ORDER));
+                                entry -> entry.receiverLabel, String.CASE_INSENSITIVE_ORDER));
         return apps;
     }
 

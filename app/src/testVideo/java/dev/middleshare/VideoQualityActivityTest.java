@@ -218,10 +218,7 @@ public class VideoQualityActivityTest {
     public void notificationPermissionDenialStillStartsAConfirmedDownload() {
         var app = RuntimeEnvironment.getApplication();
         shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
-        app.getSharedPreferences("video-notifications", android.content.Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .commit();
+        Settings.clearNotificationPrompted(app);
         var controller =
                 Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.BEST))
                         .setup();
