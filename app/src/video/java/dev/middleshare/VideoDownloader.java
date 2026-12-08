@@ -201,7 +201,7 @@ final class VideoDownloader {
         } finally {
             if (cancelled.get() || stopped.get() != null) stop(id);
             monitor.shutdownNow();
-            CacheFiles.deleteTree(work);
+            MediaCache.deleteTree(work);
         }
     }
 
@@ -280,44 +280,15 @@ final class VideoDownloader {
             throw new IOException("The downloaded video is empty or exceeds the 256 MB limit.");
         String extension =
                 file.getName().substring(file.getName().lastIndexOf('.')).toLowerCase(Locale.ROOT);
-        File directory = ShareProvider.directory(context);
-        if (!directory.isDirectory() && !directory.mkdirs())
-            throw new IOException("Cannot prepare temporary video storage.");
-        File target = new File(directory, UUID.randomUUID() + extension);
-        if (!file.renameTo(target)) throw new IOException("Cannot prepare the video for sharing.");
-        return new SharedFile(context, target, mimeFor(target.getName()));
+        String mime = mimeFor(file.getName());
+        return MediaCache.stageFile(context, file, extension, mime);
     }
 
     static String mimeFor(String name) {
-        String extension = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-        switch (extension) {
-            case "mp4":
-            case "m4v":
-                return "video/mp4";
-            case "mkv":
-                return "video/x-matroska";
-            case "webm":
-                return "video/webm";
-            case "mov":
-                return "video/quicktime";
-            case "avi":
-                return "video/x-msvideo";
-            case "flv":
-                return "video/x-flv";
-            case "ts":
-                return "video/mp2t";
-            case "ogv":
-                return "video/ogg";
-            default:
-                return null;
-        }
+        return MediaCache.mimeForVideo(name);
     }
 
     static long size(File file) {
-        if (!file.isDirectory()) return file.length();
-        long total = 0;
-        File[] files = file.listFiles();
-        if (files != null) for (File child : files) total += size(child);
-        return total;
+        return MediaCache.size(file);
     }
 }

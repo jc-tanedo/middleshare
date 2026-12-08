@@ -49,7 +49,7 @@ final class VideoFormat {
                             || codec.equals("none")
                             || codec.isEmpty()
                             || f.optBoolean("has_drm")
-                            || VideoDownloader.mimeFor("video." + ext) == null
+                            || MediaCache.mimeForVideo("video." + ext) == null
                             || !ids.add(id)) continue;
                     int height = Math.max(0, f.optInt("height"));
                     boolean needsAudio = "none".equals(f.optString("acodec", "none"));

@@ -11,12 +11,11 @@ import android.webkit.MimeTypeMap;
 
 import java.io.File;
 import java.io.FileNotFoundException;
-import java.io.IOException;
 
 /** Read-only, temporary grants to individual files; never exposes source URIs or paths. */
 public final class ShareProvider extends ContentProvider {
     static File directory(android.content.Context context) {
-        return new File(context.getCacheDir(), "shared-images");
+        return MediaCache.sharedDirectory(context);
     }
 
     static Uri uriFor(android.content.Context context, File file) {
@@ -28,22 +27,10 @@ public final class ShareProvider extends ContentProvider {
     }
 
     private File resolve(Uri uri) throws FileNotFoundException {
-        String name = uri.getLastPathSegment();
-        if (uri.getPathSegments().size() != 1
-                || name == null
-                || !name.matches("[a-f0-9\\-]{36}\\.[a-z0-9]{1,10}")) {
+        if (uri.getPathSegments().size() != 1) {
             throw new FileNotFoundException("Invalid file URI");
         }
-        try {
-            File root = directory(getContext()).getCanonicalFile();
-            File file = new File(root, name).getCanonicalFile();
-            if (!root.equals(file.getParentFile()) || !file.isFile()) {
-                throw new FileNotFoundException("File is no longer available");
-            }
-            return file;
-        } catch (IOException e) {
-            throw new FileNotFoundException("File is no longer available");
-        }
+        return MediaCache.resolveSharedFile(getContext(), uri.getLastPathSegment());
     }
 
     @Override
@@ -53,11 +40,10 @@ public final class ShareProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        String last = uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment();
+        String known = MediaCache.mimeForMedia(last);
+        if (known != null) return known;
         String extension = android.webkit.MimeTypeMap.getFileExtensionFromUrl(uri.toString());
-        String video =
-                VideoDownloader.mimeFor(
-                        uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment());
-        if (video != null) return video;
         String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
         return mime != null && mime.startsWith("image/") ? mime : "application/octet-stream";
     }

@@ -184,10 +184,10 @@ final class VideoTransfers {
             JSONArray files = data.getJSONArray("files");
             for (int i = 0; i < files.length(); i++) {
                 String name = files.getString(i);
-                if (!name.matches("[a-f0-9-]{36}\\.[a-z0-9]{1,10}"))
+                if (!MediaCache.isCachedFileName(name))
                     throw new IOException("Invalid cached file");
-                File output = new File(ShareProvider.directory(context), name);
-                String mime = VideoDownloader.mimeFor(name);
+                File output = new File(MediaCache.sharedDirectory(context), name);
+                String mime = MediaCache.mimeForVideo(name);
                 if (!output.isFile() || mime == null)
                     error = context.getString(R.string.transfer_missing);
                 else outputs.add(new SharedFile(context, output, mime));
@@ -259,7 +259,7 @@ final class VideoTransfers {
                 if (task != null) {
                     if (task.job.completed
                             && System.currentTimeMillis() - savedAt
-                                    > ImageProcessor.CACHE_LIFETIME_MS) remove(task, false);
+                                    > MediaCache.CACHE_LIFETIME_MS) remove(task, false);
                     else recovered.add(task);
                 }
             }
