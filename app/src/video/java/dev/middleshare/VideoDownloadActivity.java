@@ -5,33 +5,37 @@ import android.content.Intent;
 import android.os.Bundle;
 
 import java.io.IOException;
-import java.util.Collections;
+import java.util.List;
 
-/** Private UI for a service-owned download or a notification's direct, user-initiated handoff. */
-public class VideoDownloadActivity extends ShareActivity {
+/** Private UI for a Transfer or a notification's direct, user-initiated handoff. */
+public class VideoDownloadActivity extends ShareActivity
+        implements TransferCoordinator.Observer {
     private static final int REQUEST_NOTIFICATIONS = 43;
 
     static final String TRANSFER = "dev.middleshare.TRANSFER";
     static final String OPEN = "dev.middleshare.TRANSFER_OPEN";
     static final String SEND_READY = "dev.middleshare.TRANSFER_SEND";
-    private VideoTransfers.Task task;
+
+    private String transferId;
 
     @Override
     public void onCreate(Bundle state) {
-        if (state != null && state.getString(TRANSFER) != null)
+        if (state != null && state.getString(TRANSFER) != null) {
             getIntent().putExtra(TRANSFER, state.getString(TRANSFER));
+        }
+        transferId = getIntent().getStringExtra(TRANSFER);
         super.onCreate(state);
     }
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
-        if (task() != null) state.putString(TRANSFER, task.id);
+        if (transferId != null) state.putString(TRANSFER, transferId);
         super.onSaveInstanceState(state);
     }
 
-    private VideoTransfers.Task task() {
-        if (task == null) task = VideoTransfers.find(this, getIntent().getStringExtra(TRANSFER));
-        return task;
+    @Override
+    protected boolean handlesVideoTransferDirectly() {
+        return true;
     }
 
     @Override
@@ -40,93 +44,107 @@ public class VideoDownloadActivity extends ShareActivity {
     }
 
     @Override
-    protected boolean backgroundVideo() {
-        return true;
-    }
-
-    @Override
     protected ComponentName initialDestination() {
-        VideoTransfers.Task saved = task();
+        TransferSnapshot saved =
+                transferId == null ? null : TransferCoordinator.shared(this).find(transferId);
         if (saved != null) return saved.destination;
         String raw = getIntent().getStringExtra(VideoAddon.DESTINATION);
         return raw == null ? null : ComponentName.unflattenFromString(raw);
     }
 
     @Override
-    protected ConversionJob resumeVideoJob() {
-        if (!getIntent().hasExtra(TRANSFER)) return null;
-        VideoTransfers.Task saved = task();
-        return saved == null
-                ? ConversionJob.completedVideo(
-                        Collections.emptyList(), getString(R.string.transfer_missing))
-                : saved.job;
-    }
-
-    @Override
-    ConversionJob newVideoJob(String link, VideoQuality quality, String format, boolean audio) {
-        try {
-            task =
-                    VideoTransfers.create(
-                            this, link, quality, format, audio, selectedDestination(), null);
-            // Keep the transfer ID in the private activity's own intent for rotation and
-            // notification re-entry.
-            getIntent().putExtra(TRANSFER, task.id);
-            Intent start =
-                    new Intent(this, VideoDownloadService.class)
-                            .setAction(VideoDownloadService.START)
-                            .putExtra(TRANSFER, task.id);
-            try {
-                startForegroundService(start);
-            } catch (RuntimeException error) {
-                VideoTransfers.remove(task, false);
-                throw error;
+    protected void initVideoTransfer(
+            String link, VideoQuality quality, String format, boolean audio)
+            throws IOException {
+        TransferCoordinator coordinator = TransferCoordinator.shared(this);
+        if (getIntent().hasExtra(TRANSFER)) {
+            TransferSnapshot saved = coordinator.find(transferId);
+            if (saved == null) {
+                throw new IOException(getString(R.string.transfer_missing));
             }
-            return task.job;
-        } catch (IOException error) {
-            return ConversionJob.completedVideo(Collections.emptyList(), error.getMessage());
+            onChanged(saved);
+            return;
         }
+        TransferSnapshot started =
+                coordinator.start(link, quality, format, audio, selectedDestination());
+        transferId = started.id;
+        getIntent().putExtra(TRANSFER, transferId);
+        Intent service =
+                new Intent(this, VideoDownloadService.class)
+                        .setAction(VideoDownloadService.START)
+                        .putExtra(TRANSFER, transferId);
+        try {
+            startForegroundService(service);
+        } catch (RuntimeException error) {
+            coordinator.discard(transferId);
+            throw error;
+        }
+        onChanged(started);
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        if (isFinishing() || currentJob() == null || currentJob().dispatched) return;
-        if (!currentJob().completed && VideoNotifications.shouldRequest(this)) {
+    protected void onResumeVideoTransfer() {
+        TransferCoordinator coordinator = TransferCoordinator.shared(this);
+        coordinator.observe(this);
+        TransferSnapshot current = transferId == null ? null : coordinator.find(transferId);
+        if (current != null) onChanged(current);
+        if (isFinishing() || current == null || isSharingActive()) return;
+        if (!current.completed() && VideoNotifications.shouldRequest(this)) {
             VideoNotifications.markPrompted(this);
             requestPermissions(
                     new String[] {android.Manifest.permission.POST_NOTIFICATIONS},
                     REQUEST_NOTIFICATIONS);
+        }
+    }
+
+    @Override
+    protected void onPauseVideoTransfer() {
+        TransferCoordinator.shared(this).forget(this);
+    }
+
+    @Override
+    public void onChanged(TransferSnapshot snapshot) {
+        if (!snapshot.id.equals(transferId) || snapshot.removed()) return;
+        setProgressText(getString(R.string.preparing_video));
+        setStatusText(snapshot.statusText);
+        if (!snapshot.completed() || !isResumedForDispatch()) return;
+        if (snapshot.error != null) {
+            showError(snapshot.error);
             return;
         }
+        if (snapshot.outputs.isEmpty()) {
+            showError("There are no files to share.");
+            return;
+        }
+        dispatchOutputs(snapshot.outputs, true);
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        if (code == REQUEST_NOTIFICATIONS && VideoNotifications.allowed(this)) {
-            if (task() != null && task.job.completed && !task.removed)
-                VideoNotifications.publish(this, task);
+        if (code == REQUEST_NOTIFICATIONS
+                && VideoNotifications.allowed(this)
+                && transferId != null) {
+            TransferCoordinator.shared(this).repostReadyNotification(transferId);
         }
     }
 
     @Override
-    protected Intent shareChooser(ConversionJob result) {
+    protected Intent shareChooser(List<SharedFile> outputs) {
         return ShareIntents.chooser(
-                this,
-                result.outputs,
-                VideoShareReceiver.callback(this, getIntent().getStringExtra(TRANSFER)));
+                this, outputs, VideoShareReceiver.callback(this, transferId));
     }
 
     @Override
-    protected void shareDispatched() {
-        // Direct favorite handoff is observable; the native chooser's final Send is not.
-        if (currentJob() != null && currentJob().dispatched) VideoTransfers.remove(task(), true);
+    protected void shareDispatched(boolean handedOffDirectly) {
+        if (handedOffDirectly && transferId != null) {
+            TransferCoordinator.shared(this).markHandedOff(transferId);
+        }
     }
 
     @Override
     protected void cancelShare() {
-        if (task() != null) VideoTransfers.remove(task, false);
-        else VideoTransfers.discard(this, getIntent().getStringExtra(TRANSFER));
-        super.cancelShare();
+        if (transferId != null) TransferCoordinator.shared(this).discard(transferId);
+        finish();
     }
 }

@@ -10,9 +10,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
+/** Pure TransferSnapshot-to-Notification presenter; no status text parsing. */
 final class VideoNotifications {
     static boolean shouldRequest(Context context) {
         return Build.VERSION.SDK_INT >= 33
@@ -39,8 +37,6 @@ final class VideoNotifications {
         return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
-    private static final Pattern PERCENT = Pattern.compile("([0-9]+(?:[.][0-9]+)?)%");
-
     static void createChannel(Context context) {
         NotificationChannel channel =
                 new NotificationChannel(
@@ -51,23 +47,24 @@ final class VideoNotifications {
         context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }
 
-    static void publish(Context context, VideoTransfers.Task task) {
-        if (!allowed(context)) return;
+    static void publish(Context context, TransferSnapshot snapshot) {
+        if (snapshot.removed() || !allowed(context)) return;
         createChannel(context);
         try {
             context.getSystemService(NotificationManager.class)
-                    .notify(task.notificationId, notification(context, task));
+                    .notify(snapshot.notificationId, notification(context, snapshot));
         } catch (SecurityException ignored) {
             /* The UI and saved download list remain usable without notifications. */
         }
     }
 
-    private static PendingIntent open(Context context, VideoTransfers.Task task, String action) {
+    private static PendingIntent open(
+            Context context, TransferSnapshot snapshot, String action) {
         Intent intent =
                 new Intent(context, VideoDownloadActivity.class)
                         .setAction(action)
-                        .setData(Uri.parse("middleshare://transfer/" + task.id + "/" + action))
-                        .putExtra(VideoDownloadActivity.TRANSFER, task.id);
+                        .setData(Uri.parse("middleshare://transfer/" + snapshot.id + "/" + action))
+                        .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id);
         return PendingIntent.getActivity(
                 context,
                 0,
@@ -75,12 +72,12 @@ final class VideoNotifications {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static PendingIntent cancel(Context context, VideoTransfers.Task task) {
+    private static PendingIntent cancel(Context context, TransferSnapshot snapshot) {
         Intent intent =
                 new Intent(context, VideoDownloadService.class)
                         .setAction(VideoDownloadService.CANCEL)
-                        .setData(Uri.parse("middleshare://transfer/" + task.id + "/cancel"))
-                        .putExtra(VideoDownloadActivity.TRANSFER, task.id);
+                        .setData(Uri.parse("middleshare://transfer/" + snapshot.id + "/cancel"))
+                        .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id);
         return PendingIntent.getService(
                 context,
                 0,
@@ -88,8 +85,8 @@ final class VideoNotifications {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    static Notification notification(Context context, VideoTransfers.Task task) {
-        boolean done = task.job.completed;
+    static Notification notification(Context context, TransferSnapshot snapshot) {
+        boolean done = snapshot.completed();
         Notification.Builder builder =
                 new Notification.Builder(context, VideoDownloadService.CHANNEL)
                         .setSmallIcon(R.drawable.ic_download_notification)
@@ -103,49 +100,51 @@ final class VideoNotifications {
                         .setContentTitle(
                                 context.getString(
                                         done
-                                                ? (task.ready()
+                                                ? (snapshot.ready()
                                                         ? R.string.transfer_ready
                                                         : R.string.transfer_failed)
                                                 : R.string.preparing_video))
                         .setContentText(
                                 done
-                                        ? (task.ready()
+                                        ? (snapshot.ready()
                                                 ? context.getString(R.string.transfer_tap_send)
-                                                : task.job.error)
-                                        : task.status)
+                                                : snapshot.error)
+                                        : snapshot.statusText)
                         .setContentIntent(
                                 open(
                                         context,
-                                        task,
+                                        snapshot,
                                         done
                                                 ? VideoDownloadActivity.SEND_READY
                                                 : VideoDownloadActivity.OPEN));
-        if (task.destination != null)
-            builder.setSubText(ShareDestinations.label(context, task.destination));
+        if (snapshot.destination != null)
+            builder.setSubText(ShareDestinations.label(context, snapshot.destination));
         if (done) {
-            if (task.ready())
+            if (snapshot.ready())
                 builder.addAction(
                         new Notification.Action.Builder(
                                         null,
                                         context.getString(R.string.transfer_send),
-                                        open(context, task, VideoDownloadActivity.SEND_READY))
+                                        open(context, snapshot, VideoDownloadActivity.SEND_READY))
                                 .build());
             builder.addAction(
                     new Notification.Action.Builder(
                                     null,
                                     context.getString(R.string.transfer_discard),
-                                    cancel(context, task))
+                                    cancel(context, snapshot))
                             .build());
-            builder.setDeleteIntent(cancel(context, task));
+            builder.setDeleteIntent(cancel(context, snapshot));
         } else {
-            Matcher percent = PERCENT.matcher(task.status);
-            if (percent.find())
-                builder.setProgress(
-                        100, Math.min(100, (int) Float.parseFloat(percent.group(1))), false);
-            else builder.setProgress(0, 0, true);
+            if (snapshot.progressPercent >= 0) {
+                builder.setProgress(100, Math.min(100, snapshot.progressPercent), false);
+            } else {
+                builder.setProgress(0, 0, true);
+            }
             builder.addAction(
                     new Notification.Action.Builder(
-                                    null, context.getString(R.string.cancel), cancel(context, task))
+                                    null,
+                                    context.getString(R.string.cancel),
+                                    cancel(context, snapshot))
                             .build());
         }
         return builder.build();

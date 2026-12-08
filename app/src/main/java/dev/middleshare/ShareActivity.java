@@ -10,6 +10,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.io.IOException;
+import java.util.List;
 
 public class ShareActivity extends SheetActivity implements ConversionJob.Listener {
     private static final int REQUEST_SHARE = 20;
@@ -17,6 +18,7 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
     private ConversionJob job;
     private TextView progress;
     private TextView status;
+    private TextView details;
     private LinearLayout page;
     private boolean showingError;
     private String pendingLink;
@@ -57,17 +59,39 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
         spinnerParams.gravity = android.view.Gravity.CENTER_HORIZONTAL;
         page.addView(spinner, spinnerParams);
         Ui.gap(this, page, 20);
-        TextView details =
-                Ui.text(this, getString(R.string.processing_details), 14, Ui.MUTED, false);
+        details = Ui.text(this, getString(R.string.processing_details), 14, Ui.MUTED, false);
         page.addView(details);
         if (state != null && state.getBoolean("dispatched")) {
             finish();
             return;
         }
+        boolean startedDirectVideo = false;
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof ConversionJob) {
             job = (ConversionJob) retained;
-        } else if ((job = resumeVideoJob()) == null) {
+        } else if (handlesVideoTransferDirectly()) {
+            try {
+                String link = SharedLink.read(getIntent());
+                VideoQuality quality =
+                        VideoQuality.parse(getIntent().getStringExtra(VideoAddon.QUALITY));
+                if (link != null && !isVideoDownloadConfirmed()) {
+                    redirectToQualityPicker(link, quality);
+                    return;
+                }
+                initVideoTransfer(
+                        link,
+                        quality,
+                        getIntent().getStringExtra(VideoAddon.FORMAT),
+                        getIntent().getBooleanExtra(VideoAddon.AUDIO, false));
+                startedDirectVideo = true;
+            } catch (IOException e) {
+                showError(e.getMessage());
+            } catch (RuntimeException e) {
+                showError(
+                        "The shared payload is invalid. Please try sharing the image or video link"
+                                + " again.");
+            }
+        } else {
             try {
                 String link = SharedLink.read(getIntent());
                 if (link != null && !BuildConfig.VIDEO_TOOLS) {
@@ -78,29 +102,14 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                 VideoQuality quality =
                         VideoQuality.parse(getIntent().getStringExtra(VideoAddon.QUALITY));
                 if (link != null && BuildConfig.VIDEO_TOOLS && !isVideoDownloadConfirmed()) {
-                    Intent next =
-                            new Intent()
-                                    .setClassName(this, "dev.middleshare.VideoQualityActivity")
-                                    .putExtra(Intent.EXTRA_TEXT, link)
-                                    .putExtra(VideoAddon.QUALITY, quality.name());
-                    ComponentName trusted = trustedVideoDestination();
-                    if (trusted != null)
-                        next.putExtra(VideoAddon.DESTINATION, trusted.flattenToString());
-                    startActivity(next);
-                    finish();
+                    redirectToQualityPicker(link, quality);
                     return;
                 }
                 job =
-                        link != null
-                                ? newVideoJob(
-                                        link,
-                                        quality,
-                                        getIntent().getStringExtra(VideoAddon.FORMAT),
-                                        getIntent().getBooleanExtra(VideoAddon.AUDIO, false))
-                                : new ConversionJob(
-                                        getApplicationContext(),
-                                        ShareIntents.read(getIntent()),
-                                        Settings.getFormat(this));
+                        new ConversionJob(
+                                getApplicationContext(),
+                                ShareIntents.read(getIntent()),
+                                Settings.getFormat(this));
             } catch (IOException e) {
                 showError(e.getMessage());
             } catch (RuntimeException e) {
@@ -110,13 +119,13 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
             }
         }
         if (showingError) return;
-        if (job != null && job.video) details.setText(R.string.video_processing_details);
+        if (startedDirectVideo) details.setText(R.string.video_processing_details);
         else status.setVisibility(android.view.View.GONE);
         Ui.gap(this, page, 20);
         Button cancel = Ui.button(this, R.string.cancel, false);
         cancel.setId(R.id.share_cancel);
         cancel.setOnClickListener(v -> cancelShare());
-        if (job != null && job.video && backgroundVideo()) {
+        if (startedDirectVideo) {
             LinearLayout actions = new LinearLayout(this);
             actions.setId(R.id.download_actions);
             actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -131,9 +140,28 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
         } else page.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    protected ConversionJob currentJob() {
-        return job;
+    private void redirectToQualityPicker(String link, VideoQuality quality) {
+        Intent next =
+                new Intent()
+                        .setClassName(this, "dev.middleshare.VideoQualityActivity")
+                        .putExtra(Intent.EXTRA_TEXT, link)
+                        .putExtra(VideoAddon.QUALITY, quality.name());
+        ComponentName trusted = trustedVideoDestination();
+        if (trusted != null) next.putExtra(VideoAddon.DESTINATION, trusted.flattenToString());
+        startActivity(next);
+        finish();
     }
+
+    protected boolean handlesVideoTransferDirectly() {
+        return false;
+    }
+
+    protected void initVideoTransfer(
+            String link, VideoQuality quality, String format, boolean audio) throws IOException {}
+
+    protected void onResumeVideoTransfer() {}
+
+    protected void onPauseVideoTransfer() {}
 
     protected ComponentName selectedDestination() {
         return destination;
@@ -147,18 +175,26 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
         return null;
     }
 
-    protected ConversionJob resumeVideoJob() {
-        return null;
+    protected boolean isResumedForDispatch() {
+        return resumed && !isFinishing() && !sharing && !showingError;
     }
 
-    protected boolean backgroundVideo() {
-        return false;
+    protected boolean isSharingActive() {
+        return sharing;
     }
 
-    protected void shareDispatched() {}
+    protected void setProgressText(String text) {
+        if (progress != null) progress.setText(text);
+    }
 
-    protected Intent shareChooser(ConversionJob result) {
-        return ShareIntents.chooser(this, result.outputs);
+    protected void setStatusText(String text) {
+        if (status != null) status.setText(text);
+    }
+
+    protected void shareDispatched(boolean handedOffDirectly) {}
+
+    protected Intent shareChooser(List<SharedFile> outputs) {
+        return ShareIntents.chooser(this, outputs);
     }
 
     protected void cancelShare() {
@@ -168,10 +204,6 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
 
     protected Intent videoHandoff(String link) {
         return VideoAddon.share(this, link);
-    }
-
-    ConversionJob newVideoJob(String link, VideoQuality quality, String format, boolean audio) {
-        return new ConversionJob(getApplicationContext(), link, quality, format, audio);
     }
 
     /** Only the non-exported video download activity can bypass quality confirmation. */
@@ -211,12 +243,14 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
         super.onResume();
         resumed = true;
         if (job != null) job.attach(this);
+        if (handlesVideoTransferDirectly()) onResumeVideoTransfer();
     }
 
     @Override
     protected void onPause() {
         resumed = false;
         if (job != null) job.detach(this);
+        if (handlesVideoTransferDirectly()) onPauseVideoTransfer();
         super.onPause();
     }
 
@@ -236,17 +270,13 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
     protected void onDestroy() {
         if (job != null) {
             job.detach(this);
-            if (!isChangingConfigurations() && !backgroundVideo()) job.cancel();
+            if (!isChangingConfigurations()) job.cancel();
         }
         super.onDestroy();
     }
 
     @Override
     public void onProgress(int current, int total) {
-        if (job != null && job.video) {
-            progress.setText(R.string.preparing_video);
-            return;
-        }
         progress.setText(
                 total > 1
                         ? getString(R.string.preparing_batch, current, total)
@@ -254,13 +284,8 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
     }
 
     @Override
-    public void onStatus(String message) {
-        status.setText(message);
-    }
-
-    @Override
     public void onComplete(ConversionJob result) {
-        if (result.dispatched || sharing || isFinishing() || !resumed) return;
+        if (result.dispatched || !isResumedForDispatch()) return;
         if (result.error != null) {
             showError(result.error);
             return;
@@ -269,14 +294,21 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
             showError("There are no files to share.");
             return;
         }
+        if (dispatchOutputs(result.outputs, false)) {
+            result.dispatched = true;
+        }
+    }
+
+    protected boolean dispatchOutputs(
+            List<SharedFile> outputs, boolean retainPendingOnChooser) {
         if (destination != null) {
-            Intent targeted = ShareDestinations.outgoing(this, result.outputs, destination);
+            Intent targeted = ShareDestinations.outgoing(this, outputs, destination);
             if (targeted != null) {
                 try {
                     startActivityForResult(targeted, REQUEST_SHARE);
-                    result.dispatched = true;
-                    shareDispatched();
-                    return;
+                    sharing = true;
+                    shareDispatched(true);
+                    return true;
                 } catch (ActivityNotFoundException | SecurityException ignored) {
                     // The app may have changed since the user selected it.
                 }
@@ -289,17 +321,17 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                     .show();
         }
         try {
-            startActivityForResult(shareChooser(result), REQUEST_SHARE);
+            startActivityForResult(shareChooser(outputs), REQUEST_SHARE);
             sharing = true;
-            // A system chooser can be canceled. Keep service-owned files available for retry.
-            if (!backgroundVideo()) result.dispatched = true;
-            shareDispatched();
+            shareDispatched(!retainPendingOnChooser);
+            return !retainPendingOnChooser;
         } catch (ActivityNotFoundException | SecurityException e) {
             showError("No app is available to receive this file.");
+            return false;
         }
     }
 
-    private void showError(String message) {
+    protected void showError(String message) {
         if (showingError) return;
         showingError = true;
         page.removeAllViews();

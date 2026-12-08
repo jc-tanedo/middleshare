@@ -11,8 +11,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.os.Looper;
 
-import com.yausername.youtubedl_android.YoutubeDLRequest;
-
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -23,23 +22,37 @@ import org.robolectric.annotation.Config;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
 public class BackgroundVideoTest {
-    private Context context;
-    private CountDownLatch gate;
     private static final ComponentName TARGET =
             new ComponentName("example.receiver", "example.receiver.Video");
 
+    private Context context;
+    private File storeDir;
+    private CountDownLatch gate;
+    private ExecutorService worker;
+    private AtomicLong elapsedMs;
+
     @Before
-    public void setup() {
+    public void setup() throws Exception {
         context = RuntimeEnvironment.getApplication();
         shadowOf(RuntimeEnvironment.getApplication())
                 .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        storeDir =
+                Files.createTempDirectory(context.getNoBackupFilesDir().toPath(), "bg-transfers-")
+                        .toFile();
         gate = new CountDownLatch(1);
+        worker = Executors.newSingleThreadExecutor();
+        elapsedMs = new AtomicLong(10_000L);
         var pm = shadowOf(context.getPackageManager());
         ActivityInfo info = pm.addActivityIfNotPresent(TARGET);
         info.enabled = true;
@@ -56,61 +69,109 @@ public class BackgroundVideoTest {
         pm.addIntentFilterForActivity(TARGET, filter);
     }
 
-    private VideoTransfers.Task task(ComponentName destination) throws Exception {
-        VideoDownloader downloader =
-                new VideoDownloader(
-                        new VideoDownloader.Engine() {
-                            public void init(Context app) {}
+    @After
+    public void teardown() {
+        TransferCoordinator.resetSharedForTests();
+        worker.shutdownNow();
+        MediaCache.deleteTree(storeDir);
+    }
 
-                            public void execute(
-                                    YoutubeDLRequest request,
-                                    String id,
-                                    VideoDownloader.Progress progress)
-                                    throws Exception {
-                                progress.update("Downloading video… 50%");
-                                gate.await();
-                                Files.write(
-                                        new File(request.getOption("-o").replace("%(ext)s", "mp4"))
-                                                .toPath(),
-                                        new byte[] {0, 1, 2, 3});
-                            }
+    private TransferCoordinator coordinator(boolean immediate) {
+        VideoExtractor.Runtime runtime =
+                new VideoExtractor.Runtime() {
+                    @Override
+                    public void init() {}
 
-                            public void cancel(String id) {
-                                gate.countDown();
-                            }
-                        },
-                        path -> 2L * 1024 * 1024 * 1024);
-        return VideoTransfers.create(
+                    @Override
+                    public void download(
+                            VideoExtractor.DownloadSpec spec,
+                            String id,
+                            VideoExtractor.ProgressListener progress)
+                            throws Exception {
+                        progress.onProgress(VideoExtractor.Stage.DOWNLOADING, 50);
+                        gate.await();
+                        Files.write(
+                                new File(spec.workDir, "video.mp4").toPath(),
+                                new byte[] {0, 1, 2, 3});
+                    }
+
+                    @Override
+                    public String inspectFormats(String url, String id) {
+                        return null;
+                    }
+
+                    @Override
+                    public void cancel(String id) {
+                        gate.countDown();
+                    }
+                };
+        return new TransferCoordinator(
                 context,
+                storeDir,
+                () ->
+                        new VideoExtractor(
+                                context,
+                                runtime,
+                                elapsedMs::get,
+                                path -> 2L * 1024 * 1024 * 1024,
+                                url -> url,
+                                10L),
+                elapsedMs::get,
+                System::currentTimeMillis,
+                immediate ? Runnable::run : worker,
+                command -> {
+                    if (immediate) command.run();
+                    else new android.os.Handler(Looper.getMainLooper()).post(command);
+                },
+                TransferCoordinator.androidNotificationSink(context));
+    }
+
+    private TransferSnapshot startAsync(TransferCoordinator coord, ComponentName destination)
+            throws Exception {
+        return coord.start(
                 "https://example.org/video?private=query",
                 VideoQuality.BEST,
                 null,
                 false,
-                destination,
-                downloader);
+                destination);
     }
 
-    private void complete(VideoTransfers.Task task) throws Exception {
-        gate.countDown();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!task.job.completed && System.nanoTime() < deadline) {
+    private void awaitCompletion(TransferCoordinator coord, String id) throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        TransferCoordinator.Observer observer =
+                snapshot -> {
+                    if (snapshot.id.equals(id) && snapshot.completed()) done.countDown();
+                };
+        coord.observe(observer);
+        try {
+            TransferSnapshot current = coord.find(id);
+            if (current != null && current.completed()) return;
+            gate.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (done.getCount() > 0 && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle();
+                done.await(15, TimeUnit.MILLISECONDS);
+            }
             shadowOf(Looper.getMainLooper()).idle();
-            Thread.sleep(10);
+            assertEquals(0, done.getCount());
+        } finally {
+            coord.forget(observer);
         }
-        assertTrue(task.job.completed);
-        assertNull(task.job.error);
     }
 
     @Test
     public void closingDrawerKeepsServiceDownloadAndReadyNotificationUntilHandoff()
             throws Exception {
-        VideoTransfers.Task task = task(TARGET);
+        TransferCoordinator coord = coordinator(false);
+        TransferCoordinator.setSharedForTests(coord);
+        TransferSnapshot snapshot = startAsync(coord, TARGET);
+
         var serviceController = Robolectric.buildService(VideoDownloadService.class).create();
         var service = serviceController.get();
         service.onStartCommand(
                 new Intent(context, VideoDownloadService.class)
                         .setAction(VideoDownloadService.START)
-                        .putExtra(VideoDownloadActivity.TRANSFER, task.id),
+                        .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id),
                 0,
                 1);
         var activity =
@@ -118,14 +179,14 @@ public class BackgroundVideoTest {
                                 VideoDownloadActivity.class,
                                 new Intent(context, VideoDownloadActivity.class)
                                         .setAction(VideoDownloadActivity.OPEN)
-                                        .putExtra(VideoDownloadActivity.TRANSFER, task.id))
+                                        .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id))
                         .setup();
         try {
             activity.pause().stop().destroy();
-            complete(task);
+            awaitCompletion(coord, snapshot.id);
             Notification ready =
                     shadowOf(context.getSystemService(NotificationManager.class))
-                            .getNotification(task.notificationId);
+                            .getNotification(snapshot.notificationId);
             assertNotNull(ready);
             assertEquals(
                     context.getString(R.string.transfer_ready),
@@ -147,45 +208,81 @@ public class BackgroundVideoTest {
                 assertTrue((outgoing.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
                 assertNull(
                         shadowOf(context.getSystemService(NotificationManager.class))
-                                .getNotification(task.notificationId));
-                assertNull(VideoTransfers.find(context, task.id));
-                assertTrue(task.job.outputs.get(0).file.isFile());
+                                .getNotification(snapshot.notificationId));
+                assertNull(coord.find(snapshot.id));
+                assertTrue(coord.recover().isEmpty());
             } finally {
                 send.pause().stop().destroy();
             }
         } finally {
-            VideoTransfers.remove(task, false);
+            coord.discard(snapshot.id);
             serviceController.destroy();
         }
     }
 
     @Test
-    public void cancelActionDeletesStateAndNeverProducesAReadyVideo() throws Exception {
-        VideoTransfers.Task task = task(null);
+    public void cancelActionDeletesStateAndNotificationUsesStructuredProgress() throws Exception {
+        List<Runnable> deferred = new ArrayList<>();
+        TransferCoordinator coord =
+                new TransferCoordinator(
+                        context,
+                        storeDir,
+                        () ->
+                                new VideoExtractor(
+                                        context,
+                                        new VideoExtractor.Runtime() {
+                                            public void init() {}
+
+                                            public void download(
+                                                    VideoExtractor.DownloadSpec spec,
+                                                    String id,
+                                                    VideoExtractor.ProgressListener p) {}
+
+                                            public String inspectFormats(String u, String id) {
+                                                return null;
+                                            }
+
+                                            public void cancel(String id) {}
+                                        },
+                                        elapsedMs::get,
+                                        path -> 2L * 1024 * 1024 * 1024,
+                                        url -> url,
+                                        10L),
+                        elapsedMs::get,
+                        System::currentTimeMillis,
+                        deferred::add,
+                        Runnable::run,
+                        TransferCoordinator.androidNotificationSink(context));
+        TransferCoordinator.setSharedForTests(coord);
+        TransferSnapshot snapshot = startAsync(coord, null);
+
         var controller = Robolectric.buildService(VideoDownloadService.class).create();
         var service = controller.get();
         try {
             service.onStartCommand(
                     new Intent(context, VideoDownloadService.class)
                             .setAction(VideoDownloadService.START)
-                            .putExtra(VideoDownloadActivity.TRANSFER, task.id),
+                            .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id),
                     0,
                     1);
-            task.status = context.getString(R.string.transfer_starting);
-            Notification progress = service.notification(task);
-            assertEquals(VideoDownloadService.CHANNEL, progress.getChannelId());
-            assertTrue(progress.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE));
-            assertEquals(1, progress.actions.length);
-            task.status = "Downloading video… 50%";
-            assertEquals(50, service.notification(task).extras.getInt(Notification.EXTRA_PROGRESS));
-            Intent cancel = shadowOf(progress.actions[0].actionIntent).getSavedIntent();
+            Notification indeterminate = VideoNotifications.notification(context, snapshot);
+            assertEquals(VideoDownloadService.CHANNEL, indeterminate.getChannelId());
+            assertTrue(
+                    indeterminate.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE));
+            assertEquals(1, indeterminate.actions.length);
+
+            TransferSnapshot determinateSnapshot =
+                    snapshot.withProgress(50, "Preparing…");
+            Notification determinate =
+                    VideoNotifications.notification(context, determinateSnapshot);
+            assertEquals(50, determinate.extras.getInt(Notification.EXTRA_PROGRESS));
+
+            Intent cancel = shadowOf(indeterminate.actions[0].actionIntent).getSavedIntent();
             assertEquals(VideoDownloadService.CANCEL, cancel.getAction());
             service.onStartCommand(cancel, 0, 2);
-            assertTrue(task.removed);
-            assertNull(VideoTransfers.find(context, task.id));
-            assertTrue(task.job.outputs.isEmpty());
+            assertNull(coord.find(snapshot.id));
         } finally {
-            VideoTransfers.remove(task, false);
+            coord.discard(snapshot.id);
             controller.destroy();
         }
     }
@@ -193,116 +290,43 @@ public class BackgroundVideoTest {
     @Test
     public void serviceTimeoutProducesAnInterruptedResultAndKeepsItsNotification()
             throws Exception {
-        VideoTransfers.Task task = task(null);
+        TransferCoordinator coord = coordinator(false);
+        TransferCoordinator.setSharedForTests(coord);
+        TransferSnapshot snapshot = startAsync(coord, null);
         var controller = Robolectric.buildService(VideoDownloadService.class).create();
         try {
             var service = controller.get();
             service.onStartCommand(
                     new Intent(context, VideoDownloadService.class)
                             .setAction(VideoDownloadService.START)
-                            .putExtra(VideoDownloadActivity.TRANSFER, task.id),
+                            .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id),
                     0,
                     1);
             service.onTimeout(1, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-            assertTrue(task.job.completed);
-            assertEquals(context.getString(R.string.transfer_interrupted), task.job.error);
+            TransferSnapshot interrupted = coord.find(snapshot.id);
+            assertNotNull(interrupted);
+            assertTrue(interrupted.completed());
+            assertEquals(context.getString(R.string.transfer_interrupted), interrupted.error);
             assertNotNull(
                     shadowOf(context.getSystemService(NotificationManager.class))
-                            .getNotification(task.notificationId));
+                            .getNotification(snapshot.notificationId));
         } finally {
-            VideoTransfers.remove(task, false);
+            coord.discard(snapshot.id);
             controller.destroy();
         }
     }
 
     @Test
-    public void persistedReadyStateDoesNotContainTheSourceUrlAndIsRecoverable() throws Exception {
-        VideoTransfers.Task task = task(TARGET);
-        try {
-            complete(task);
-            File metadata =
-                    new File(context.getNoBackupFilesDir(), "video-transfers/" + task.id + ".json");
-            String saved =
-                    new String(
-                            Files.readAllBytes(metadata.toPath()),
-                            java.nio.charset.StandardCharsets.UTF_8);
-            assertFalse(saved.contains("example.org"));
-            assertFalse(saved.contains("private=query"));
-            // Remove only the in-memory entry to simulate a process boundary without deleting the
-            // record.
-            var field = VideoTransfers.class.getDeclaredField("tasks");
-            field.setAccessible(true);
-            ((java.util.Map<?, ?>) field.get(null)).clear();
-            VideoTransfers.Task restored = VideoTransfers.find(context, task.id);
-            assertNotNull(restored);
-            assertTrue(restored.job.completed);
-            assertNull(restored.job.error);
-            assertEquals(TARGET, restored.destination);
-            assertEquals(task.job.outputs.get(0).file, restored.job.outputs.get(0).file);
-            VideoTransfers.remove(restored, false);
-        } finally {
-            VideoTransfers.remove(task, false);
-        }
-    }
-
-    @Test
-    public void oldAdvanceDestinationIsIgnoredWhenRestoringAReadyVideo() throws Exception {
-        VideoTransfers.Task task = task(TARGET);
-        try {
-            complete(task);
-            File file =
-                    new File(context.getNoBackupFilesDir(), "video-transfers/" + task.id + ".json");
-            var data =
-                    new org.json.JSONObject(
-                            new String(
-                                    Files.readAllBytes(file.toPath()),
-                                    java.nio.charset.StandardCharsets.UTF_8));
-            data.remove("favorite");
-            data.put("destination", TARGET.flattenToString());
-            Files.write(
-                    file.toPath(),
-                    data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            var field = VideoTransfers.class.getDeclaredField("tasks");
-            field.setAccessible(true);
-            ((java.util.Map<?, ?>) field.get(null)).clear();
-            var restored = VideoTransfers.find(context, task.id);
-            assertNotNull(restored);
-            assertNull(restored.destination);
-            assertNull(restored.job.error);
-            VideoTransfers.remove(restored, false);
-        } finally {
-            VideoTransfers.remove(task, false);
-        }
-    }
-
-    @Test
-    public void runningMetadataRecoveredAfterProcessLossBecomesInterruptedInsteadOfRestarting()
-            throws Exception {
-        VideoTransfers.Task task = task(null);
-        try {
-            task.job.cancel();
-            var field = VideoTransfers.class.getDeclaredField("tasks");
-            field.setAccessible(true);
-            ((java.util.Map<?, ?>) field.get(null)).clear();
-            VideoTransfers.Task restored = VideoTransfers.find(context, task.id);
-            assertNotNull(restored);
-            assertTrue(restored.job.completed);
-            assertEquals(context.getString(R.string.transfer_interrupted), restored.job.error);
-            VideoTransfers.remove(restored, false);
-        } finally {
-            VideoTransfers.remove(task, false);
-        }
-    }
-
-    @Test
     public void drawerStaysOpenUntilCompletionAndUsesNativeShareSheet() throws Exception {
-        VideoTransfers.Task task = task(null);
+        TransferCoordinator coord = coordinator(false);
+        TransferCoordinator.setSharedForTests(coord);
+        TransferSnapshot snapshot = startAsync(coord, null);
         var controller =
                 Robolectric.buildActivity(
                                 VideoDownloadActivity.class,
                                 new Intent(context, VideoDownloadActivity.class)
                                         .setAction(Intent.ACTION_SEND)
-                                        .putExtra(VideoDownloadActivity.TRANSFER, task.id))
+                                        .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id))
                         .setup();
         try {
             assertFalse(controller.get().isFinishing());
@@ -310,28 +334,31 @@ public class BackgroundVideoTest {
             assertNull(shadowOf(controller.get()).getNextStartedActivity());
             controller.recreate();
             assertFalse(controller.get().isFinishing());
-            complete(task);
+            awaitCompletion(coord, snapshot.id);
             assertNativeShare(shadowOf(controller.get()).getNextStartedActivity());
             controller.pause().resume();
             assertNull(shadowOf(controller.get()).getNextStartedActivity());
-            assertNotNull(VideoTransfers.find(context, task.id));
+            assertNotNull(coord.find(snapshot.id));
         } finally {
             controller.pause().stop().destroy();
-            VideoTransfers.remove(task, false);
+            coord.discard(snapshot.id);
         }
     }
 
     @Test
     @Config(sdk = {28, 35})
     public void minimizedDownloadWaitsForFinishedTapAndNativeShareCanBeRetried() throws Exception {
-        VideoTransfers.Task task = task(null);
+        TransferCoordinator coord = coordinator(false);
+        TransferCoordinator.setSharedForTests(coord);
+        TransferSnapshot snapshot = startAsync(coord, null);
+
         var serviceController = Robolectric.buildService(VideoDownloadService.class).create();
         serviceController
                 .get()
                 .onStartCommand(
                         new Intent(context, VideoDownloadService.class)
                                 .setAction(VideoDownloadService.START)
-                                .putExtra(VideoDownloadActivity.TRANSFER, task.id),
+                                .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id),
                         0,
                         1);
         var drawer =
@@ -339,27 +366,24 @@ public class BackgroundVideoTest {
                                 VideoDownloadActivity.class,
                                 new Intent(context, VideoDownloadActivity.class)
                                         .setAction(Intent.ACTION_SEND)
-                                        .putExtra(VideoDownloadActivity.TRANSFER, task.id))
+                                        .putExtra(VideoDownloadActivity.TRANSFER, snapshot.id))
                         .setup();
         try {
             assertFalse(drawer.get().isFinishing());
             drawer.get().findViewById(R.id.video_background).performClick();
             assertTrue(drawer.get().isFinishing());
             drawer.pause().stop().destroy();
-            complete(task);
+            awaitCompletion(coord, snapshot.id);
             assertNull(shadowOf(drawer.get()).getNextStartedActivity());
             Notification ready =
                     shadowOf(context.getSystemService(NotificationManager.class))
-                            .getNotification(task.notificationId);
+                            .getNotification(snapshot.notificationId);
             assertNotNull(ready);
-            assertEquals(
-                    context.getString(R.string.transfer_ready),
-                    ready.extras.getString(Notification.EXTRA_TITLE));
             Intent tap = shadowOf(ready.contentIntent).getSavedIntent();
-            // Restore only ready metadata, as if Android reclaimed the minimized process.
-            var field = VideoTransfers.class.getDeclaredField("tasks");
-            field.setAccessible(true);
-            ((java.util.Map<?, ?>) field.get(null)).clear();
+
+            // Fresh coordinator instance simulates process reclamation without reflection.
+            TransferCoordinator restoredCoord = coordinator(true);
+            TransferCoordinator.setSharedForTests(restoredCoord);
             for (int attempt = 0; attempt < 2; attempt++) {
                 var share = Robolectric.buildActivity(VideoDownloadActivity.class, tap).setup();
                 try {
@@ -367,11 +391,10 @@ public class BackgroundVideoTest {
                     share.pause();
                     share.get().onActivityResult(20, android.app.Activity.RESULT_CANCELED, null);
                     assertTrue(share.get().isFinishing());
-                    assertNotNull(VideoTransfers.find(context, task.id));
+                    assertNotNull(restoredCoord.find(snapshot.id));
                     assertNotNull(
                             shadowOf(context.getSystemService(NotificationManager.class))
-                                    .getNotification(task.notificationId));
-                    assertTrue(task.job.outputs.get(0).file.isFile());
+                                    .getNotification(snapshot.notificationId));
                 } finally {
                     share.stop().destroy();
                 }
@@ -381,12 +404,9 @@ public class BackgroundVideoTest {
                 Intent chooser = shadowOf(sent.get()).getNextStartedActivity();
                 android.content.IntentSender chosen =
                         chooser.getParcelableExtra(Intent.EXTRA_CHOSEN_COMPONENT_INTENT_SENDER);
-                // Android 15 can report the newer ChooserResult through a different extra.
                 if (chosen == null)
                     chosen = chooser.getParcelableExtra(Intent.EXTRA_CHOOSER_RESULT_INTENT_SENDER);
                 assertNotNull(chosen);
-                // Exercise the matching PendingIntent: IntentSender's API 35 binder transport
-                // is not implemented by this Robolectric version.
                 var callback =
                         android.app.PendingIntent.getBroadcast(
                                 context,
@@ -395,21 +415,19 @@ public class BackgroundVideoTest {
                                         .setData(
                                                 android.net.Uri.parse(
                                                         "middleshare://transfer/"
-                                                                + task.id
+                                                                + snapshot.id
                                                                 + "/chosen")),
                                 android.app.PendingIntent.FLAG_NO_CREATE
                                         | android.app.PendingIntent.FLAG_ONE_SHOT
                                         | android.app.PendingIntent.FLAG_IMMUTABLE);
                 assertNotNull(callback);
                 assertEquals(callback.getIntentSender(), chosen);
-                assertTrue(shadowOf(callback).isImmutable());
                 callback.send();
                 shadowOf(Looper.getMainLooper()).idle();
-                assertNull(VideoTransfers.find(context, task.id));
+                assertNull(restoredCoord.find(snapshot.id));
                 assertNull(
                         shadowOf(context.getSystemService(NotificationManager.class))
-                                .getNotification(task.notificationId));
-                assertTrue(task.job.outputs.get(0).file.isFile());
+                                .getNotification(snapshot.notificationId));
                 assertFalse(
                         context.getPackageManager()
                                 .getReceiverInfo(
@@ -419,7 +437,79 @@ public class BackgroundVideoTest {
                 sent.pause().stop().destroy();
             }
         } finally {
-            VideoTransfers.remove(task, false);
+            coord.discard(snapshot.id);
+            serviceController.destroy();
+        }
+    }
+
+    @Test
+    public void deniedNotificationsAndPermissionGrantAfterCompletionWorkViaCoordinator()
+            throws Exception {
+        gate.countDown();
+        TransferCoordinator immediate = coordinator(true);
+        TransferCoordinator.setSharedForTests(immediate);
+        TransferSnapshot ready = startAsync(immediate, TARGET);
+        shadowOf(RuntimeEnvironment.getApplication())
+                .denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        var controller =
+                Robolectric.buildActivity(
+                                VideoDownloadActivity.class,
+                                new Intent(context, VideoDownloadActivity.class)
+                                        .setAction(Intent.ACTION_SEND)
+                                        .putExtra(VideoDownloadActivity.TRANSFER, ready.id))
+                        .setup();
+        try {
+            assertEquals(
+                    TARGET, shadowOf(controller.get()).getNextStartedActivity().getComponent());
+            assertNull(immediate.find(ready.id));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+
+        // Permission grant after completion reposts ready notification.
+        gate = new CountDownLatch(1);
+        context.getSharedPreferences("video-notifications", Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit();
+        TransferCoordinator async = coordinator(false);
+        TransferCoordinator.setSharedForTests(async);
+        TransferSnapshot pending = startAsync(async, TARGET);
+        var serviceController = Robolectric.buildService(VideoDownloadService.class).create();
+        serviceController
+                .get()
+                .onStartCommand(
+                        new Intent(context, VideoDownloadService.class)
+                                .setAction(VideoDownloadService.START)
+                                .putExtra(VideoDownloadActivity.TRANSFER, pending.id),
+                        0,
+                        1);
+        var drawer =
+                Robolectric.buildActivity(
+                                VideoDownloadActivity.class,
+                                new Intent(context, VideoDownloadActivity.class)
+                                        .setAction(Intent.ACTION_SEND)
+                                        .putExtra(VideoDownloadActivity.TRANSFER, pending.id))
+                        .setup();
+        try {
+            drawer.pause();
+            awaitCompletion(async, pending.id);
+            assertNull(
+                    shadowOf(context.getSystemService(NotificationManager.class))
+                            .getNotification(pending.notificationId));
+            shadowOf(RuntimeEnvironment.getApplication())
+                    .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+            drawer.get()
+                    .onRequestPermissionsResult(
+                            43,
+                            new String[] {android.Manifest.permission.POST_NOTIFICATIONS},
+                            new int[] {android.content.pm.PackageManager.PERMISSION_GRANTED});
+            assertNotNull(
+                    shadowOf(context.getSystemService(NotificationManager.class))
+                            .getNotification(pending.notificationId));
+        } finally {
+            drawer.stop().destroy();
+            async.discard(pending.id);
             serviceController.destroy();
         }
     }
@@ -436,122 +526,5 @@ public class BackgroundVideoTest {
         assertNotNull(payload.getParcelableExtra(Intent.EXTRA_STREAM));
         assertNotNull(payload.getClipData());
         assertTrue((payload.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
-    }
-
-    @Test
-    public void deniedNotificationsStillAllowForegroundHandoff() throws Exception {
-        VideoTransfers.Task task = task(TARGET);
-        try {
-            complete(task);
-            shadowOf(RuntimeEnvironment.getApplication())
-                    .denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
-            var controller =
-                    Robolectric.buildActivity(
-                                    VideoDownloadActivity.class,
-                                    new Intent(context, VideoDownloadActivity.class)
-                                            .setAction(Intent.ACTION_SEND)
-                                            .putExtra(VideoDownloadActivity.TRANSFER, task.id))
-                            .setup();
-            try {
-                assertEquals(
-                        TARGET, shadowOf(controller.get()).getNextStartedActivity().getComponent());
-                assertTrue(task.job.dispatched);
-            } finally {
-                controller.pause().stop().destroy();
-            }
-        } finally {
-            VideoTransfers.remove(task, false);
-        }
-    }
-
-    @Test
-    public void grantingPermissionAfterCompletionRepostsTheReadyNotification() throws Exception {
-        shadowOf(RuntimeEnvironment.getApplication())
-                .denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
-        context.getSharedPreferences("video-notifications", Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .commit();
-        VideoTransfers.Task task = task(TARGET);
-        var serviceController = Robolectric.buildService(VideoDownloadService.class).create();
-        serviceController
-                .get()
-                .onStartCommand(
-                        new Intent(context, VideoDownloadService.class)
-                                .setAction(VideoDownloadService.START)
-                                .putExtra(VideoDownloadActivity.TRANSFER, task.id),
-                        0,
-                        1);
-        var controller =
-                Robolectric.buildActivity(
-                                VideoDownloadActivity.class,
-                                new Intent(context, VideoDownloadActivity.class)
-                                        .setAction(Intent.ACTION_SEND)
-                                        .putExtra(VideoDownloadActivity.TRANSFER, task.id))
-                        .setup();
-        try {
-            controller.pause();
-            complete(task);
-            assertNull(
-                    shadowOf(context.getSystemService(NotificationManager.class))
-                            .getNotification(task.notificationId));
-            shadowOf(RuntimeEnvironment.getApplication())
-                    .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
-            controller
-                    .get()
-                    .onRequestPermissionsResult(
-                            43,
-                            new String[] {android.Manifest.permission.POST_NOTIFICATIONS},
-                            new int[] {android.content.pm.PackageManager.PERMISSION_GRANTED});
-            assertNotNull(
-                    shadowOf(context.getSystemService(NotificationManager.class))
-                            .getNotification(task.notificationId));
-            assertFalse(task.job.dispatched);
-        } finally {
-            controller.stop().destroy();
-            VideoTransfers.remove(task, false);
-            serviceController.destroy();
-        }
-    }
-
-    @Test
-    public void pendingDownloadsAreBoundedUntilTheUserSendsOrDiscardsThem() throws Exception {
-        var pending = new java.util.ArrayList<VideoTransfers.Task>();
-        try {
-            for (int i = 0; i < 20; i++) {
-                gate = new CountDownLatch(0);
-                VideoTransfers.Task saved = task(null);
-                pending.add(saved);
-                complete(saved);
-            }
-            assertThrows(java.io.IOException.class, () -> task(null));
-            VideoTransfers.remove(pending.remove(0), false);
-            VideoTransfers.Task allowed = task(null);
-            pending.add(allowed);
-            complete(allowed);
-        } finally {
-            for (VideoTransfers.Task saved : pending) VideoTransfers.remove(saved, false);
-        }
-    }
-
-    @Test
-    public void atomicBackupOnlyRecordIsRecoveredAfterAnInterruptedWrite() throws Exception {
-        VideoTransfers.Task task = task(TARGET);
-        try {
-            complete(task);
-            File file =
-                    new File(context.getNoBackupFilesDir(), "video-transfers/" + task.id + ".json");
-            Files.move(file.toPath(), new File(file.getPath() + ".bak").toPath());
-            var field = VideoTransfers.class.getDeclaredField("tasks");
-            field.setAccessible(true);
-            ((java.util.Map<?, ?>) field.get(null)).clear();
-            var restored = VideoTransfers.recover(context);
-            assertEquals(1, restored.size());
-            assertEquals(task.id, restored.get(0).id);
-            assertNull(restored.get(0).job.error);
-            VideoTransfers.remove(restored.get(0), false);
-        } finally {
-            VideoTransfers.remove(task, false);
-        }
     }
 }

@@ -8,12 +8,14 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 
-/** Owns the running download; completion actions directly open an Activity (no trampoline). */
-public final class VideoDownloadService extends Service implements VideoTransfers.Observer {
+/** Owns the Android foreground lifecycle for an active Transfer. */
+public final class VideoDownloadService extends Service
+        implements TransferCoordinator.Observer {
     static final String START = "dev.middleshare.DOWNLOAD_START";
     static final String CANCEL = "dev.middleshare.DOWNLOAD_CANCEL";
     static final String CHANNEL = "video-downloads";
-    private VideoTransfers.Task active;
+
+    private String activeId;
     private PowerManager.WakeLock wakeLock;
     private boolean foreground;
     private int lastStartId;
@@ -22,9 +24,11 @@ public final class VideoDownloadService extends Service implements VideoTransfer
     public void onCreate() {
         super.onCreate();
         VideoNotifications.createChannel(this);
-        for (VideoTransfers.Task recovered : VideoTransfers.recover(this))
-            if (recovered.job.completed) VideoNotifications.publish(this, recovered);
-        VideoTransfers.observe(this);
+        TransferCoordinator coordinator = TransferCoordinator.shared(this);
+        for (TransferSnapshot recovered : coordinator.recover()) {
+            if (recovered.completed()) VideoNotifications.publish(this, recovered);
+        }
+        coordinator.observe(this);
     }
 
     @Override
@@ -34,60 +38,57 @@ public final class VideoDownloadService extends Service implements VideoTransfer
             stopSelf(lastStartId);
             return START_NOT_STICKY;
         }
-        VideoTransfers.Task task =
-                VideoTransfers.find(this, intent.getStringExtra(VideoDownloadActivity.TRANSFER));
+        String transferId = intent.getStringExtra(VideoDownloadActivity.TRANSFER);
+        TransferCoordinator coordinator = TransferCoordinator.shared(this);
         if (CANCEL.equals(intent.getAction())) {
-            VideoTransfers.discard(this, intent.getStringExtra(VideoDownloadActivity.TRANSFER));
-            if (active == null || active.removed || active.job.completed) stopSelf(lastStartId);
+            coordinator.discard(transferId);
+            TransferSnapshot current = activeId == null ? null : coordinator.find(activeId);
+            if (current == null || current.completed()) stopSelf(lastStartId);
             return START_NOT_STICKY;
         }
-        if (task == null || task.removed) {
+        TransferSnapshot snapshot = coordinator.find(transferId);
+        if (snapshot == null || snapshot.removed()) {
             stopSelf(lastStartId);
             return START_NOT_STICKY;
         }
-        active = task;
-        Notification notification = notification(task);
+        activeId = snapshot.id;
+        Notification notification = VideoNotifications.notification(this, snapshot);
         if (Build.VERSION.SDK_INT >= 29)
             startForeground(
-                    task.notificationId,
+                    snapshot.notificationId,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        else startForeground(task.notificationId, notification);
+        else startForeground(snapshot.notificationId, notification);
         foreground = true;
-        if (!task.job.completed) {
+        if (!snapshot.completed()) {
             wakeLock =
                     getSystemService(PowerManager.class)
                             .newWakeLock(
                                     PowerManager.PARTIAL_WAKE_LOCK, "MiddleShare:video-download");
             wakeLock.acquire(VideoExtractor.MAX_DURATION_MS + 60_000);
+        } else {
+            onChanged(snapshot);
         }
-        changed(task);
         return START_NOT_STICKY;
     }
 
-    Notification notification(VideoTransfers.Task task) {
-        return VideoNotifications.notification(this, task);
-    }
-
     @Override
-    public void changed(VideoTransfers.Task task) {
-        if (task != active) return;
-        if (task.removed) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            foreground = false;
-            releaseWakeLock();
-            stopSelf(lastStartId);
-            return;
-        }
-        if (task.job.completed) {
+    public void onChanged(TransferSnapshot snapshot) {
+        if (!snapshot.id.equals(activeId)) return;
+        if (snapshot.removed()) {
             if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
             foreground = false;
             releaseWakeLock();
-            VideoNotifications.publish(this, task);
+            activeId = null;
             stopSelf(lastStartId);
-        } else if (android.os.SystemClock.elapsedRealtime() - task.lastNotification >= 1000) {
-            task.lastNotification = android.os.SystemClock.elapsedRealtime();
-            VideoNotifications.publish(this, task);
+            return;
+        }
+        if (snapshot.completed()) {
+            if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
+            foreground = false;
+            releaseWakeLock();
+            activeId = null;
+            stopSelf(lastStartId);
         }
     }
 
@@ -98,17 +99,19 @@ public final class VideoDownloadService extends Service implements VideoTransfer
 
     @Override
     public void onTimeout(int startId, int foregroundServiceType) {
-        if (active != null && !active.job.completed)
-            active.job.interrupt(getString(R.string.transfer_interrupted));
+        if (activeId != null) {
+            TransferCoordinator.shared(this)
+                    .interrupt(activeId, getString(R.string.transfer_interrupted));
+        }
         stopSelf(lastStartId);
     }
 
     @Override
     public void onDestroy() {
-        VideoTransfers.forget(this);
-        if (active != null && !active.removed && !active.job.completed) {
-            active.job.interrupt(getString(R.string.transfer_interrupted));
-            VideoNotifications.publish(this, active);
+        TransferCoordinator coordinator = TransferCoordinator.shared(this);
+        coordinator.forget(this);
+        if (activeId != null) {
+            coordinator.interrupt(activeId, getString(R.string.transfer_interrupted));
         }
         releaseWakeLock();
         super.onDestroy();

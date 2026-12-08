@@ -17,4 +17,7 @@
     <item name="share_cancel" type="id" />
     <item name="download_actions" type="id" />
     <item name="favorite_grid" type="id" />
+    <item name="transfer_open" type="id" />
+    <item name="transfer_discard" type="id" />
+    <item name="transfers_empty" type="id" />
 </resources>
