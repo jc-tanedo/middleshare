@@ -238,7 +238,8 @@ public final class MainActivity extends ThemedActivity {
                         startActivity(
                                 new Intent()
                                         .setClassName(
-                                                this, "dev.middleshare.VideoTransfersActivity")));
+                                                this,
+                                                ShareIdentity.VIDEO_TRANSFERS_ACTIVITY_CLASS)));
         page.addView(downloads);
         Ui.gap(this, page, 8);
         Button notifications = Ui.button(this, R.string.transfer_notification_settings, false);

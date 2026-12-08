@@ -155,7 +155,7 @@ public class FavoriteShareTest {
                         new File(ShareProvider.directory(context), UUID.randomUUID() + ".png"),
                         "image/png");
         assertNotNull(
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), alias));
         pm.setComponentEnabledSetting(
                 alias,
@@ -163,7 +163,7 @@ public class FavoriteShareTest {
                 android.content.pm.PackageManager.DONT_KILL_APP);
         assertFalse(ShareDestinations.receiverAllowed(context, info));
         assertNull(
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), alias));
     }
 
@@ -180,7 +180,7 @@ public class FavoriteShareTest {
                         new File(ShareProvider.directory(context), UUID.randomUUID() + ".png"),
                         "image/png");
         Intent outgoing =
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), content);
         assertNotNull(outgoing);
         assertEquals(content, outgoing.getComponent());
@@ -188,10 +188,11 @@ public class FavoriteShareTest {
         assertEquals(file.uri, outgoing.getParcelableExtra(Intent.EXTRA_STREAM));
         assertTrue((outgoing.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
         assertNull(
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), batch));
         assertNotNull(
-                ShareDestinations.outgoing(context, java.util.Arrays.asList(file, file), batch));
+                OutgoingShareDispatcher.buildTargeted(
+                        context, java.util.Arrays.asList(file, file), batch));
     }
 
     @Test
@@ -234,11 +235,44 @@ public class FavoriteShareTest {
     public void videoFavoriteHandoffIsExplicitAndProtectedByASignaturePermission()
             throws Exception {
         Settings.setFavorite(context, target);
-        var controller = Robolectric.buildActivity(FavoriteShareActivity.class).create();
+        var main =
+                context.getPackageManager()
+                        .getPackageInfo(
+                                context.getPackageName(),
+                                android.content.pm.PackageManager.GET_SIGNATURES);
+        main.signatures =
+                new android.content.pm.Signature[] {
+                    new android.content.pm.Signature(new byte[] {1})
+                };
+        shadowOf(context.getPackageManager()).installPackage(main);
+        android.content.pm.PackageInfo addon = new android.content.pm.PackageInfo();
+        addon.packageName = ShareIdentity.VIDEO_PACKAGE;
+        addon.setLongVersionCode(VideoAddon.MIN_VERSION);
+        addon.signatures = main.signatures;
+        addon.applicationInfo = new android.content.pm.ApplicationInfo();
+        addon.applicationInfo.packageName = addon.packageName;
+        addon.applicationInfo.enabled = true;
+        ActivityInfo addonShare = new ActivityInfo();
+        addonShare.name = ShareIdentity.SHARE_ACTIVITY_CLASS;
+        addonShare.packageName = addon.packageName;
+        addonShare.applicationInfo = addon.applicationInfo;
+        addonShare.enabled = true;
+        addonShare.exported = true;
+        addon.activities = new ActivityInfo[] {addonShare};
+        shadowOf(context.getPackageManager()).installPackage(addon);
+
+        Intent incoming =
+                new Intent(context, FavoriteShareActivity.class)
+                        .setAction(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "https://example.org/video");
+        var controller = Robolectric.buildActivity(FavoriteShareActivity.class, incoming).setup();
         try {
-            Intent next = controller.get().videoHandoff("https://example.org/video");
+            Intent next = shadowOf(controller.get()).getNextStartedActivity();
+            assertNotNull(next);
             assertEquals(
-                    "dev.middleshare.FavoriteVideoActivity", next.getComponent().getClassName());
+                    ShareIdentity.FAVORITE_VIDEO_ACTIVITY_CLASS,
+                    next.getComponent().getClassName());
             assertEquals(target.flattenToString(), next.getStringExtra(VideoAddon.DESTINATION));
             var permission =
                     context.getPackageManager()
@@ -248,7 +282,7 @@ public class FavoriteShareTest {
                     permission.protectionLevel
                             & android.content.pm.PermissionInfo.PROTECTION_MASK_BASE);
         } finally {
-            controller.destroy();
+            controller.pause().stop().destroy();
         }
     }
 }

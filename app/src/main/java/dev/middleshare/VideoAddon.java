@@ -12,9 +12,9 @@ import android.widget.Toast;
 
 /** Explicit, signed handoff; links never reach an unverified add-on. */
 final class VideoAddon {
-    static final String CORE_PACKAGE = "dev.middleshare" + (BuildConfig.DEBUG ? ".debug" : "");
-    static final String PACKAGE = "dev.middleshare.video" + (BuildConfig.DEBUG ? ".debug" : "");
-    static final String FAVORITE_PERMISSION = CORE_PACKAGE + ".permission.SHARE_FAVORITE";
+    static final String CORE_PACKAGE = ShareIdentity.CORE_PACKAGE;
+    static final String PACKAGE = ShareIdentity.VIDEO_PACKAGE;
+    static final String FAVORITE_PERMISSION = ShareIdentity.FAVORITE_PERMISSION;
     private static final String REPOSITORY = "https://github.com/jc-tanedo/middleshare";
     static final String RELEASES = REPOSITORY + "/releases/latest";
     static final String DOWNLOADS = downloadsUrl(BuildConfig.DEBUG, BuildConfig.VERSION_NAME);
@@ -36,7 +36,7 @@ final class VideoAddon {
             var info = pm.getPackageInfo(PACKAGE, 0);
             var activity =
                     pm.getActivityInfo(
-                            new ComponentName(PACKAGE, ShareActivity.class.getName()), 0);
+                            new ComponentName(PACKAGE, ShareIdentity.SHARE_ACTIVITY_CLASS), 0);
             return info.getLongVersionCode() >= MIN_VERSION
                     && pm.checkSignatures(context.getPackageName(), PACKAGE)
                             == PackageManager.SIGNATURE_MATCH
@@ -51,7 +51,7 @@ final class VideoAddon {
     static Intent share(Context context, String link) {
         return new Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
-                .setComponent(new ComponentName(PACKAGE, ShareActivity.class.getName()))
+                .setComponent(new ComponentName(PACKAGE, ShareIdentity.SHARE_ACTIVITY_CLASS))
                 .putExtra(Intent.EXTRA_TEXT, link)
                 .putExtra(
                         QUALITY,
@@ -60,7 +60,8 @@ final class VideoAddon {
 
     static Intent favoriteShare(Context context, String link, ComponentName favorite) {
         return share(context, link)
-                .setComponent(new ComponentName(PACKAGE, "dev.middleshare.FavoriteVideoActivity"))
+                .setComponent(
+                        new ComponentName(PACKAGE, ShareIdentity.FAVORITE_VIDEO_ACTIVITY_CLASS))
                 .putExtra(DESTINATION, favorite.flattenToString());
     }
 

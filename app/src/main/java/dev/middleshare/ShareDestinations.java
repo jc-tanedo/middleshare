@@ -9,13 +9,12 @@ import android.net.Uri;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 
 /** Validates explicit favorite receivers against the finished payload. */
 final class ShareDestinations {
     static boolean available(Context context, ComponentName target, Intent payload) {
         if (target == null) return false;
-        if (isMiddleShare(target.getPackageName())) return false;
+        if (ShareIdentity.isMiddleSharePackage(target.getPackageName())) return false;
         for (ResolveInfo candidate :
                 context.getPackageManager()
                         .queryIntentActivities(payload, PackageManager.MATCH_DEFAULT_ONLY)) {
@@ -31,20 +30,13 @@ final class ShareDestinations {
         return activity != null
                 && activity.name != null
                 && activity.packageName != null
-                && !isMiddleShare(activity.packageName)
+                && !ShareIdentity.isMiddleSharePackage(activity.packageName)
                 && componentEnabled(context, activity)
                 && activity.exported
                 && applicationEnabled(context, activity)
                 && (activity.permission == null
                         || context.checkSelfPermission(activity.permission)
                                 == PackageManager.PERMISSION_GRANTED);
-    }
-
-    private static boolean isMiddleShare(String name) {
-        return "dev.middleshare".equals(name)
-                || "dev.middleshare.video".equals(name)
-                || "dev.middleshare.debug".equals(name)
-                || "dev.middleshare.video.debug".equals(name);
     }
 
     private static boolean enabled(int setting, boolean manifestDefault) {
@@ -136,15 +128,5 @@ final class ShareDestinations {
         } catch (PackageManager.NameNotFoundException ignored) {
             return target.getPackageName();
         }
-    }
-
-    static Intent outgoing(Context context, List<SharedFile> files, ComponentName target) {
-        Intent payload = ShareIntents.outgoing(files);
-        if (!available(context, target, payload)) {
-            // Some media receivers require a content scheme as well as a MIME type.
-            payload.setDataAndType(files.get(0).uri, payload.getType());
-            if (!available(context, target, payload)) return null;
-        }
-        return payload.setComponent(target);
     }
 }

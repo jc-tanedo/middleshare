@@ -5,90 +5,116 @@ import android.content.Intent;
 import android.os.Bundle;
 
 import java.io.IOException;
-import java.util.List;
 
-/** Private UI for a Transfer or a notification's direct, user-initiated handoff. */
-public class VideoDownloadActivity extends ShareActivity
+/** Private Share Entry shell for confirmed or resumed video Transfers. */
+public class VideoDownloadActivity extends SheetActivity
         implements TransferCoordinator.Observer {
+    private static final int REQUEST_SHARE = 20;
     private static final int REQUEST_NOTIFICATIONS = 43;
 
-    static final String TRANSFER = "dev.middleshare.TRANSFER";
+    static final String TRANSFER = ShareIdentity.EXTRA_TRANSFER;
     static final String OPEN = "dev.middleshare.TRANSFER_OPEN";
     static final String SEND_READY = "dev.middleshare.TRANSFER_SEND";
 
+    private ShareSheetUi ui;
     private String transferId;
+    private ComponentName destination;
+    private boolean resumed;
+    private boolean sharing;
 
     @Override
     public void onCreate(Bundle state) {
-        if (state != null && state.getString(TRANSFER) != null) {
-            getIntent().putExtra(TRANSFER, state.getString(TRANSFER));
-        }
-        transferId = getIntent().getStringExtra(TRANSFER);
         super.onCreate(state);
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle state) {
-        if (transferId != null) state.putString(TRANSFER, transferId);
-        super.onSaveInstanceState(state);
-    }
-
-    @Override
-    protected boolean handlesVideoTransferDirectly() {
-        return true;
-    }
-
-    @Override
-    protected boolean isVideoDownloadConfirmed() {
-        return true;
-    }
-
-    @Override
-    protected ComponentName initialDestination() {
-        TransferSnapshot saved =
-                transferId == null ? null : TransferCoordinator.shared(this).find(transferId);
-        if (saved != null) return saved.destination;
-        String raw = getIntent().getStringExtra(VideoAddon.DESTINATION);
-        return raw == null ? null : ComponentName.unflattenFromString(raw);
-    }
-
-    @Override
-    protected void initVideoTransfer(
-            String link, VideoQuality quality, String format, boolean audio)
-            throws IOException {
+        ui = new ShareSheetUi(this);
+        if (state != null && state.getBoolean("dispatched")) {
+            finish();
+            return;
+        }
         TransferCoordinator coordinator = TransferCoordinator.shared(this);
-        if (getIntent().hasExtra(TRANSFER)) {
+        if (state != null && state.getString(TRANSFER) != null) {
+            transferId = state.getString(TRANSFER);
             TransferSnapshot saved = coordinator.find(transferId);
             if (saved == null) {
-                throw new IOException(getString(R.string.transfer_missing));
+                ui.showError(this, getString(R.string.transfer_missing), v -> cancelShare());
+                return;
             }
+            destination = saved.destination;
+            ui.configureVideoActions(this, v -> finish(), v -> cancelShare());
             onChanged(saved);
             return;
         }
-        TransferSnapshot started =
-                coordinator.start(link, quality, format, audio, selectedDestination());
-        transferId = started.id;
-        getIntent().putExtra(TRANSFER, transferId);
-        Intent service =
-                new Intent(this, VideoDownloadService.class)
-                        .setAction(VideoDownloadService.START)
-                        .putExtra(TRANSFER, transferId);
-        try {
-            startForegroundService(service);
-        } catch (RuntimeException error) {
-            coordinator.discard(transferId);
-            throw error;
+
+        ShareRouter.Decision decision = ShareRouter.route(this, entry(), getIntent(), true);
+        switch (decision.kind) {
+            case QUALITY_CONFIRMATION:
+                startActivity(decision.intent);
+                finish();
+                break;
+            case VIDEO_TRANSFER:
+                if (decision.transferId != null) {
+                    transferId = decision.transferId;
+                    TransferSnapshot saved = coordinator.find(transferId);
+                    if (saved == null) {
+                        ui.showError(
+                                this, getString(R.string.transfer_missing), v -> cancelShare());
+                        return;
+                    }
+                    destination = saved.destination;
+                    ui.configureVideoActions(this, v -> finish(), v -> cancelShare());
+                    onChanged(saved);
+                    return;
+                }
+                try {
+                    destination = decision.destination;
+                    TransferSnapshot started =
+                            coordinator.start(
+                                    decision.videoLink,
+                                    decision.quality,
+                                    decision.formatId,
+                                    decision.needsAudio,
+                                    destination);
+                    transferId = started.id;
+                    Intent service =
+                            new Intent(this, VideoDownloadService.class)
+                                    .setAction(VideoDownloadService.START)
+                                    .putExtra(TRANSFER, transferId);
+                    try {
+                        startForegroundService(service);
+                    } catch (RuntimeException error) {
+                        coordinator.discard(transferId);
+                        throw error;
+                    }
+                    ui.configureVideoActions(this, v -> finish(), v -> cancelShare());
+                    onChanged(started);
+                } catch (IOException error) {
+                    ui.showError(this, error.getMessage(), v -> cancelShare());
+                } catch (RuntimeException error) {
+                    ui.showError(
+                            this,
+                            "The video download could not start. Please try again.",
+                            v -> cancelShare());
+                }
+                break;
+            case ERROR:
+            default:
+                ui.showError(this, decision.error, v -> cancelShare());
+                break;
         }
-        onChanged(started);
+    }
+
+    protected ShareRouter.Entry entry() {
+        return ShareRouter.Entry.PRIVATE_VIDEO_DOWNLOAD;
     }
 
     @Override
-    protected void onResumeVideoTransfer() {
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
         TransferCoordinator coordinator = TransferCoordinator.shared(this);
         coordinator.observe(this);
         TransferSnapshot current = transferId == null ? null : coordinator.find(transferId);
         if (current != null) onChanged(current);
-        if (isFinishing() || current == null || isSharingActive()) return;
+        if (isFinishing() || current == null || sharing) return;
         if (!current.completed() && VideoNotifications.shouldRequest(this)) {
             VideoNotifications.markPrompted(this);
             requestPermissions(
@@ -98,25 +124,50 @@ public class VideoDownloadActivity extends ShareActivity
     }
 
     @Override
-    protected void onPauseVideoTransfer() {
+    protected void onPause() {
+        resumed = false;
         TransferCoordinator.shared(this).forget(this);
+        super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        if (transferId != null) state.putString(TRANSFER, transferId);
+        state.putBoolean("dispatched", sharing);
+        super.onSaveInstanceState(state);
     }
 
     @Override
     public void onChanged(TransferSnapshot snapshot) {
-        if (!snapshot.id.equals(transferId) || snapshot.removed()) return;
-        setProgressText(getString(R.string.preparing_video));
-        setStatusText(snapshot.statusText);
-        if (!snapshot.completed() || !isResumedForDispatch()) return;
+        if (!snapshot.id.equals(transferId) || snapshot.removed() || ui.isShowingError()) return;
+        ui.progress.setText(R.string.preparing_video);
+        ui.status.setText(snapshot.statusText);
+        if (!snapshot.completed() || !resumed || isFinishing() || sharing) return;
         if (snapshot.error != null) {
-            showError(snapshot.error);
+            ui.showError(this, snapshot.error, v -> cancelShare());
             return;
         }
         if (snapshot.outputs.isEmpty()) {
-            showError("There are no files to share.");
+            ui.showError(this, "There are no files to share.", v -> cancelShare());
             return;
         }
-        dispatchOutputs(snapshot.outputs, true);
+        OutgoingShareDispatcher.Outcome outcome =
+                OutgoingShareDispatcher.dispatch(
+                        this,
+                        snapshot.outputs,
+                        destination,
+                        VideoShareReceiver.callback(this, transferId),
+                        REQUEST_SHARE);
+        if (outcome == OutgoingShareDispatcher.Outcome.FAILED) {
+            ui.showError(this, "No app is available to receive this file.", v -> cancelShare());
+            return;
+        }
+        if (outcome == OutgoingShareDispatcher.Outcome.TARGETED) {
+            TransferCoordinator.shared(this).markHandedOff(transferId);
+        } else {
+            destination = null;
+        }
+        sharing = true;
     }
 
     @Override
@@ -129,22 +180,14 @@ public class VideoDownloadActivity extends ShareActivity
         }
     }
 
-    @Override
-    protected Intent shareChooser(List<SharedFile> outputs) {
-        return ShareIntents.chooser(
-                this, outputs, VideoShareReceiver.callback(this, transferId));
-    }
-
-    @Override
-    protected void shareDispatched(boolean handedOffDirectly) {
-        if (handedOffDirectly && transferId != null) {
-            TransferCoordinator.shared(this).markHandedOff(transferId);
-        }
-    }
-
-    @Override
-    protected void cancelShare() {
+    private void cancelShare() {
         if (transferId != null) TransferCoordinator.shared(this).discard(transferId);
         finish();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_SHARE) finish();
     }
 }
