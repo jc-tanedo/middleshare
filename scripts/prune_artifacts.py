@@ -3,10 +3,10 @@
 
 import argparse
 from collections import defaultdict
-import json
 import os
-import re
 import subprocess
+
+from github_runs import RunStatusCache, active_run_ids, api as gh_api, validate_repo
 
 
 # The old combined APK belongs to the core history, not a permanently retained category.
@@ -18,17 +18,13 @@ GROUPS = {
 }
 
 
-def api(endpoint, method="GET", collection=None):
-    command = ["gh", "api", "--method", method, endpoint]
-    if collection:
-        command.extend(["--paginate", "--jq", f".{collection}[]"])
-    result = subprocess.run(command, capture_output=True, text=True)
-    if result.returncode:
-        raise RuntimeError(f"GitHub API request failed: {method} {endpoint}: {result.stderr.strip()}")
-    output = result.stdout
-    if collection:
-        return [json.loads(line) for line in output.splitlines() if line.strip()]
-    return json.loads(output) if output.strip() else None
+def api(endpoint, method="GET", collection=None, runner=None):
+    return gh_api(
+        endpoint,
+        method=method,
+        collection=collection,
+        runner=subprocess.run if runner is None else runner,
+    )
 
 
 def items(endpoint, key):
@@ -54,27 +50,24 @@ def older_artifacts(artifacts, active_runs):
     return remove
 
 
-def active_run_ids(repo):
-    return {
-        run["id"]
-        for status in ("in_progress", "queued", "waiting", "pending", "requested")
-        for run in items(f"repos/{repo}/actions/runs?status={status}&per_page=100", "workflow_runs")
-    }
-
-
-def main(argv=None):
+def main(argv=None, items_fn=None, api_fn=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=os.environ.get("GH_REPO"))
     parser.add_argument("--apply", action="store_true", help="Delete older artifacts; default is dry-run.")
     args = parser.parse_args(argv)
-    if not args.repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repo):
+    try:
+        validate_repo(args.repo)
+    except ValueError:
         parser.error("Set GH_REPO or pass --repo OWNER/REPO.")
 
+    fetch_items = items if items_fn is None else items_fn
+    call_api = api if api_fn is None else api_fn
+
     base = f"repos/{args.repo}/actions"
-    artifacts = items(f"{base}/artifacts?per_page=100", "artifacts")
-    active_runs = active_run_ids(args.repo)
+    artifacts = fetch_items(f"{base}/artifacts?per_page=100", "artifacts")
+    active_runs = active_run_ids(args.repo, items_fn=fetch_items)
     candidates = older_artifacts(artifacts, active_runs)
-    statuses = {}
+    run_status = RunStatusCache(args.repo, api_fn=call_api)
     deleted_bytes = 0
     deleted = 0
     for artifact in candidates:
@@ -85,12 +78,10 @@ def main(argv=None):
             continue
         # A completed run may have been rerun since the initial snapshot. Protect it too.
         run_id = artifact["workflow_run"]["id"]
-        if run_id not in statuses:
-            statuses[run_id] = api(f"{base}/runs/{run_id}")["status"]
-        if statuses[run_id] != "completed":
+        if run_status(run_id) != "completed":
             print("Skipping active run's artifact", label)
             continue
-        api(f'{base}/artifacts/{artifact["id"]}', method="DELETE")
+        call_api(f'{base}/artifacts/{artifact["id"]}', method="DELETE")
         deleted += 1
         deleted_bytes += size
         print("Deleted", label, flush=True)

@@ -101,21 +101,21 @@ class S3ArtifactTests(unittest.TestCase):
     def test_build_outputs_are_not_uploaded_when_the_private_storage_check_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             env = dict(ENV, GITHUB_STEP_SUMMARY=str(Path(directory) / "summary"))
-            with patch.dict(os.environ, env):
-                with patch.object(sys, "argv", ["s3_artifacts.py", "upload", CORE]):
-                    with patch.object(storage, "client_for", return_value=Client()):
-                        with patch.object(
-                            storage, "transfer_config", return_value=None
-                        ):
-                            with patch.object(
-                                storage,
-                                "probe",
-                                side_effect=storage.ArtifactError("public bucket"),
-                            ):
-                                with patch.object(storage, "upload") as upload:
-                                    with self.assertRaises(ValueError):
-                                        storage.main()
-                                    upload.assert_not_called()
+            uploads = []
+
+            def fail_probe(*args, **kwargs):
+                raise storage.ArtifactError("public bucket")
+
+            with self.assertRaises(ValueError):
+                storage.main(
+                    argv=["upload", CORE],
+                    env=env,
+                    client_factory=lambda *a, **k: Client(),
+                    transfer_factory=lambda: None,
+                    probe_fn=fail_probe,
+                    upload_fn=lambda *a, **k: uploads.append(a),
+                )
+            self.assertEqual([], uploads)
 
     def test_https_and_project_scope_are_required(self):
         for values in (
@@ -245,26 +245,41 @@ class S3ArtifactTests(unittest.TestCase):
                 public=public
             ), tempfile.TemporaryDirectory() as directory:
                 client = Client()
-                replies = [io.BytesIO(b"\0" * (9 * 1024**2))]
-                replies.append(
-                    io.BytesIO(b"public")
-                    if public
-                    else HTTPError("https://example.test", 403, "Denied", {}, None)
+                replies = iter(
+                    [
+                        io.BytesIO(b"\0" * (9 * 1024**2)),
+                        io.BytesIO(b"public")
+                        if public
+                        else HTTPError("https://example.test", 403, "Denied", {}, None),
+                    ]
                 )
-                with patch.object(storage, "transfer_config", return_value=None):
-                    with patch.object(
-                        storage.urllib.request, "urlopen", side_effect=replies
-                    ):
-                        with redirect_stdout(io.StringIO()):
-                            if public:
-                                with self.assertRaises(ValueError):
-                                    storage.probe(
-                                        client, CONFIG, ENV, Path(directory) / "summary"
-                                    )
-                            else:
-                                storage.probe(
-                                    client, CONFIG, ENV, Path(directory) / "summary"
-                                )
+
+                def fake_urlopen(url, timeout=30):
+                    item = next(replies)
+                    if isinstance(item, Exception):
+                        raise item
+                    return item
+
+                with redirect_stdout(io.StringIO()):
+                    if public:
+                        with self.assertRaises(ValueError):
+                            storage.probe(
+                                client,
+                                CONFIG,
+                                ENV,
+                                Path(directory) / "summary",
+                                transfer=None,
+                                urlopen=fake_urlopen,
+                            )
+                    else:
+                        storage.probe(
+                            client,
+                            CONFIG,
+                            ENV,
+                            Path(directory) / "summary",
+                            transfer=None,
+                            urlopen=fake_urlopen,
+                        )
                 self.assertEqual(
                     client.deletes, ["ci-artifacts/owner/repo/.probe/10/check.bin"]
                 )

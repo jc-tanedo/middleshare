@@ -15,7 +15,9 @@ from urllib.parse import urlsplit
 from urllib.error import HTTPError
 import urllib.request
 
-from prune_artifacts import active_run_ids, api
+from github_runs import RunStatusCache, active_run_ids, api, validate_repo
+
+_UNSET = object()
 
 
 class ArtifactError(ValueError):
@@ -44,9 +46,9 @@ def settings(env):
             "Use an HTTPS S3 endpoint without credentials or query parameters."
         )
     repo = env.get("GITHUB_REPOSITORY", "")
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or any(
-        p in (".", "..") for p in repo.split("/")
-    ):
+    try:
+        validate_repo(repo)
+    except ValueError:
         raise ArtifactError("Set GITHUB_REPOSITORY to OWNER/REPO.")
     bucket = env.get("S3_BUCKET", "gh-artifact-store")
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket):
@@ -324,10 +326,12 @@ def transfer_config():
     )
 
 
-def probe(client, config, env, summary):
+def probe(client, config, env, summary, transfer=_UNSET, urlopen=None):
     run = env.get("GITHUB_RUN_ID", "")
     if not re.fullmatch(r"[1-9]\d*", run):
         raise ArtifactError("A GitHub run ID is required for the storage check.")
+    active_transfer = transfer_config() if transfer is _UNSET else transfer
+    open_url = urllib.request.urlopen if urlopen is None else urlopen
     key = f'{config["prefix"]}.probe/{run}/check.bin'
     try:
         client.list_objects_v2(
@@ -344,7 +348,7 @@ def probe(client, config, env, summary):
                 str(payload),
                 config["bucket"],
                 key,
-                Config=transfer_config(),
+                Config=active_transfer,
                 ExtraArgs={"CacheControl": "private, no-store"},
             )
         url = client.generate_presigned_url(
@@ -352,14 +356,14 @@ def probe(client, config, env, summary):
             Params={"Bucket": config["bucket"], "Key": key},
             ExpiresIn=300,
         )
-        with urllib.request.urlopen(url, timeout=30) as response:
+        with open_url(url, timeout=30) as response:
             actual = hashlib.sha256()
             for block in iter(lambda: response.read(1024 * 1024), b""):
                 actual.update(block)
             if actual.hexdigest() != expected:
                 raise ArtifactError("Storage check returned unexpected content.")
         try:
-            with urllib.request.urlopen(url.split("?", 1)[0], timeout=30):
+            with open_url(url.split("?", 1)[0], timeout=30):
                 raise ArtifactError(
                     "The artifact bucket permits anonymous reads; configure private access first."
                 )
@@ -375,16 +379,33 @@ def probe(client, config, env, summary):
     print("Private S3 storage check passed; test object removed.")
 
 
-def main():
+def main(
+    argv=None,
+    env=None,
+    client_factory=None,
+    transfer_factory=None,
+    probe_fn=None,
+    upload_fn=None,
+    active_runs_fn=None,
+    api_fn=None,
+):
+    environment = os.environ if env is None else env
+    make_client = client_for if client_factory is None else client_factory
+    make_transfer = transfer_config if transfer_factory is None else transfer_factory
+    run_probe = probe if probe_fn is None else probe_fn
+    run_upload = upload if upload_fn is None else upload_fn
+    list_active_runs = active_run_ids if active_runs_fn is None else active_runs_fn
+    call_api = api if api_fn is None else api_fn
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("upload", "prune", "links", "probe"))
     parser.add_argument("artifacts", nargs="*")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if any(name not in ARTIFACTS for name in args.artifacts):
         parser.error("Unknown artifact type.")
-    config = settings(os.environ)
-    client = client_for(config, os.environ)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    config = settings(environment)
+    client = make_client(config, environment)
+    summary = environment.get("GITHUB_STEP_SUMMARY")
     if args.command != "prune" and not summary:
         raise ArtifactError(
             "GITHUB_STEP_SUMMARY is required for private download links."
@@ -392,28 +413,20 @@ def main():
     if args.command == "upload":
         if not args.artifacts:
             parser.error("Select at least one artifact type.")
-        transfer = transfer_config()
+        transfer = make_transfer()
         # Validate the gateway and private access before publishing real build outputs.
-        probe(client, config, os.environ, summary)
+        run_probe(client, config, environment, summary, transfer=transfer)
         for artifact in args.artifacts:
-            prefix, files = upload(client, config, artifact, os.environ, transfer)
+            prefix, files = run_upload(client, config, artifact, environment, transfer)
             append_summary(client, config, artifact, prefix, files, summary)
             print(f"Uploaded {artifact}: {len(files)} files.")
     elif args.command == "links":
         refresh_links(client, config, summary)
     elif args.command == "probe":
-        probe(client, config, os.environ, summary)
+        run_probe(client, config, environment, summary)
     else:
-        statuses = {}
-
-        def status(run):
-            if run not in statuses:
-                statuses[run] = api(f'repos/{config["repo"]}/actions/runs/{run}')[
-                    "status"
-                ]
-            return statuses[run]
-
-        prune(client, config, active_run_ids(config["repo"]), status)
+        status = RunStatusCache(config["repo"], api_fn=call_api)
+        prune(client, config, list_active_runs(config["repo"]), status)
 
 
 def report_error(message):

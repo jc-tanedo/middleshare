@@ -19,9 +19,11 @@ EXPECTED_ABIS = {"universal", "arm64-v8a", "armeabi-v7a", "x86_64"}
 DEBUG_CERTIFICATE_NAMES = ("CN=Android Debug", "CN=MiddleShare Debug")
 
 
-def version():
-    tag = os.environ.get("RELEASE_TAG", "")
-    source = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+def version(root=None, env=None):
+    base = ROOT if root is None else Path(root)
+    environ = os.environ if env is None else env
+    tag = environ.get("RELEASE_TAG", "")
+    source = (base / "app/build.gradle").read_text(encoding="utf-8")
     expected = re.search(r"versionName '([^']+)'", source).group(1)
     if (
         not re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.[1-9]\d*)?", tag)
@@ -31,20 +33,21 @@ def version():
     return expected
 
 
-def signing():
+def signing(env=None):
+    environ = os.environ if env is None else env
     names = (
         "ANDROID_KEYSTORE_BASE64",
         "ANDROID_KEYSTORE_PASSWORD",
         "ANDROID_KEY_ALIAS",
         "ANDROID_KEY_PASSWORD",
     )
-    if any(not os.environ.get(name) for name in names):
+    if any(not environ.get(name) for name in names):
         raise ValueError(
             "Configure all four Android signing repository secrets; "
             "see RELEASING.md. No release was published."
         )
-    target = Path(os.environ["RUNNER_TEMP"]) / "middleshare-release.jks"
-    write_keystore(os.environ[names[0]], target, overwrite=True)
+    target = Path(environ["RUNNER_TEMP"]) / "middleshare-release.jks"
+    write_keystore(environ[names[0]], target, overwrite=True)
 
 
 def certificate_fingerprint(verified):
@@ -56,16 +59,19 @@ def certificate_fingerprint(verified):
     return match.group(1).lower()
 
 
-def collect():
-    ver = version()
-    apksigner = Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0/apksigner"
-    destination = ROOT / "release-assets"
+def collect(root=None, env=None, runner=None):
+    base = ROOT if root is None else Path(root)
+    environ = os.environ if env is None else env
+    run = subprocess.run if runner is None else runner
+    ver = version(root=base, env=environ)
+    apksigner = Path(environ["ANDROID_HOME"]) / "build-tools/35.0.0/apksigner"
+    destination = base / "release-assets"
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir()
     certificate = None
     for flavor in ("core", "video"):
-        directory = ROOT / "app/build/outputs/apk" / flavor / "release"
+        directory = base / "app/build/outputs/apk" / flavor / "release"
         metadata = json.loads((directory / "output-metadata.json").read_text(encoding="utf-8"))
         expected_id = "dev.middleshare" + (".video" if flavor == "video" else "")
         if metadata["applicationId"] != expected_id:
@@ -82,7 +88,7 @@ def collect():
                 raise ValueError(f"Duplicate ABI or wrong version: {flavor}/{abi}")
             selected.add(abi)
             apk = directory / entry["outputFile"]
-            verified = subprocess.run(
+            verified = run(
                 [str(apksigner), "verify", "--print-certs", str(apk)],
                 check=True,
                 capture_output=True,
@@ -109,23 +115,27 @@ def collect():
     print(f"Verified and staged {len(lines)} signed APKs.")
 
 
-def release_notes(ver):
-    template = (ROOT / ".github/release-notes.md").read_text(encoding="utf-8")
+def release_notes(ver, root=None):
+    base = ROOT if root is None else Path(root)
+    template = (base / ".github/release-notes.md").read_text(encoding="utf-8")
     return Template(template).substitute(
         version=ver,
         prerelease_notice="**Prerelease:** " if "-" in ver else "",
     )
 
 
-def publish():
-    ver = version()
-    directory = ROOT / "release-assets"
+def publish(root=None, env=None, runner=None):
+    base = ROOT if root is None else Path(root)
+    environ = os.environ if env is None else env
+    run = subprocess.run if runner is None else runner
+    ver = version(root=base, env=environ)
+    directory = base / "release-assets"
     apks = sorted(directory.glob("*.apk"))
     checksums = directory / "SHA256SUMS"
     if len(apks) != len(EXPECTED_ABIS) + 1 or not checksums.is_file():
         raise ValueError("Collect the five verified APKs and checksums before publishing.")
     notes = directory / "release-notes.md"
-    notes.write_text(release_notes(ver), encoding="utf-8")
+    notes.write_text(release_notes(ver, root=base), encoding="utf-8")
     command = [
         "gh", "release", "create", "v" + ver,
         *(str(path) for path in apks), str(checksums),
@@ -134,7 +144,7 @@ def publish():
     ]
     if "-" in ver:
         command.append("--prerelease")
-    subprocess.run(command, check=True, cwd=ROOT)
+    run(command, check=True, cwd=base)
 
 
 if __name__ == "__main__":
