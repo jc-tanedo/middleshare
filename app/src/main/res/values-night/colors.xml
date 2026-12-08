@@ -2,15 +2,27 @@
     <color name="background">#2E3440</color>
     <color name="surface">#3B4252</color>
     <color name="surface_variant">#434C5E</color>
+    <color name="surface_container_lowest">#272C36</color>
+    <color name="surface_container_low">#353B49</color>
+    <color name="surface_container">#3B4252</color>
+    <color name="surface_container_high">#434C5E</color>
+    <color name="surface_container_highest">#4C566A</color>
     <color name="ink">#ECEFF4</color>
     <color name="muted">#D0D7E2</color>
     <color name="accent">#88C0D0</color>
     <color name="on_accent">#25343F</color>
     <color name="accent_container">#46596B</color>
     <color name="on_accent_container">#ECEFF4</color>
+    <color name="secondary_container">#434C5E</color>
+    <color name="on_secondary_container">#E5E9F0</color>
     <color name="outline">#626F85</color>
+    <color name="outline_variant">#4C566A</color>
     <color name="ripple">#3388C0D0</color>
     <color name="disabled">#434C5E</color>
     <color name="on_disabled">#B2BDCD</color>
+    <color name="error">#BF616A</color>
+    <color name="on_error">#252A34</color>
+    <color name="error_container">#5A2C32</color>
+    <color name="on_error_container">#F4D6D9</color>
     <bool name="light_system_bars">false</bool>
 </resources>

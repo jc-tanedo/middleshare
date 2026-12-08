@@ -29,8 +29,9 @@ public final class VideoShareReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        VideoTransfers.Task task =
-                VideoTransfers.find(context, intent.getStringExtra(VideoDownloadActivity.TRANSFER));
-        if (task != null && task.ready()) VideoTransfers.remove(task, true);
+        String id = intent.getStringExtra(VideoDownloadActivity.TRANSFER);
+        TransferCoordinator coordinator = TransferCoordinator.shared(context);
+        TransferSnapshot snapshot = coordinator.find(id);
+        if (snapshot != null && snapshot.ready()) coordinator.markHandedOff(snapshot.id);
     }
 }

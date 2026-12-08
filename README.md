@@ -14,9 +14,9 @@
 
 MiddleShare sits between Android's share sheet and your destination app. Convert WebP images to JPEG or PNG, or download a video from a supported link, then share the resulting file.
 
-- **Small by default.** Native Java, Android image codecs, and no third-party runtime libraries in the main app.
+- **Small by default.** Native Java, Android image codecs, and Material 3 UI components (shrunk with R8), with no video runtimes in the main app.
 - **Video when you need it.** An optional add-on brings yt-dlp and FFmpeg, with quality presets and per-site preferences.
-- **Fits your phone.** Compact share drawers, a Nord-inspired dark theme, and a light theme that follow your device settings.
+- **Fits your phone.** Grouped Material 3 settings with progressive disclosure, compact share drawers, a Nord-inspired dark theme, and a Sage light theme that follow your device settings.
 
 ## Download
 
@@ -37,7 +37,7 @@ Android may ask you to allow installation from your browser or file manager. `SH
 2. WebP converts using your saved format. For a video, choose a quality and tap **Download video**.
 3. Pick the app that should receive the file. The video drawer stays open by default. Tap **Minimize** to continue in the background, then tap the **Finished** notification to open Android’s share sheet.
 
-Open MiddleShare to choose **JPEG or PNG**, set video quality, manage **Site preferences**, or change the theme. Video defaults to **Best**, letting yt-dlp choose. **Mobile**, **Standard**, **Full**, and **Custom** are also available; Custom loads formats only when selected.
+Open MiddleShare to choose your **Favorite app**, pick **JPEG or PNG**, set default video quality, manage per-site overrides, expand **How MiddleShare works**, or change the theme. Video defaults to **Best**, letting yt-dlp choose. **Mobile**, **Standard**, **Full**, and **Custom** are also available; Custom loads formats only when selected.
 
 Choose a **Favorite app** in settings to enable the **MiddleShare Favorite** share shortcut. Images go straight to that app after processing; video links use the saved quality and destination. Custom video quality still asks you to choose a format.
 

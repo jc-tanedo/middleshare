@@ -1,18 +1,18 @@
 package dev.middleshare;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.net.IDN;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 
 final class Settings {
     static final int JPEG_QUALITY = 92;
     private static final String HOST_QUALITY_PREFIX = "video_quality_host_";
+    private static final String LEGACY_NOTIFICATION_PREFS = "video-notifications";
+    private static final String KEY_NOTIFICATION_PROMPTED = "notification_prompted";
 
     enum Format {
         JPEG("image/jpeg", ".jpg"),
@@ -38,15 +38,7 @@ final class Settings {
     }
 
     static String videoHost(String link) {
-        try {
-            String host = URI.create(link).getHost();
-            if (host == null) return null;
-            host = IDN.toASCII(host).toLowerCase(Locale.ROOT);
-            if (host.startsWith("www.")) host = host.substring(4);
-            return host;
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
+        return FacebookUrls.normalizedHost(link);
     }
 
     static VideoQuality getVideoQuality(Context context, String host) {
@@ -59,6 +51,27 @@ final class Settings {
     static void setVideoQuality(Context context, String host, VideoQuality quality) {
         if (host == null) return;
         prefs(context).edit().putString(HOST_QUALITY_PREFIX + host, quality.name()).apply();
+    }
+
+    static String saveSiteQuality(
+            Context context, String previousHost, String rawInput, VideoQuality quality) {
+        if (quality == null || quality == VideoQuality.CUSTOM) {
+            throw new IllegalArgumentException("Site preferences require a preset quality.");
+        }
+        String input = rawInput == null ? "" : rawInput.trim();
+        String host =
+                input.isEmpty()
+                        ? null
+                        : videoHost(input.contains("://") ? input : "https://" + input);
+        if (host == null || host.isBlank() || host.indexOf('.') < 0) {
+            throw new IllegalArgumentException(context.getString(R.string.invalid_domain));
+        }
+        SharedPreferences.Editor editor = prefs(context).edit();
+        if (previousHost != null && !previousHost.equals(host)) {
+            editor.remove(HOST_QUALITY_PREFIX + previousHost);
+        }
+        editor.putString(HOST_QUALITY_PREFIX + host, quality.name()).apply();
+        return host;
     }
 
     static List<String> videoQualityHosts(Context context) {
@@ -104,15 +117,33 @@ final class Settings {
         prefs(context).edit().putString("format", format.name()).apply();
     }
 
-    static android.content.ComponentName getFavorite(Context context) {
+    static ComponentName getFavorite(Context context) {
         String stored = prefs(context).getString("favorite_app", null);
-        return stored == null ? null : android.content.ComponentName.unflattenFromString(stored);
+        return stored == null ? null : ComponentName.unflattenFromString(stored);
     }
 
-    static void setFavorite(Context context, android.content.ComponentName target) {
+    static void setFavorite(Context context, ComponentName target) {
         prefs(context)
                 .edit()
                 .putString("favorite_app", target == null ? null : target.flattenToString())
+                .apply();
+    }
+
+    static boolean wasNotificationPrompted(Context context) {
+        return prefs(context).getBoolean(KEY_NOTIFICATION_PROMPTED, false)
+                || context.getSharedPreferences(LEGACY_NOTIFICATION_PREFS, Context.MODE_PRIVATE)
+                        .getBoolean("prompted", false);
+    }
+
+    static void markNotificationPrompted(Context context) {
+        prefs(context).edit().putBoolean(KEY_NOTIFICATION_PROMPTED, true).apply();
+    }
+
+    static void clearNotificationPrompted(Context context) {
+        prefs(context).edit().remove(KEY_NOTIFICATION_PROMPTED).apply();
+        context.getSharedPreferences(LEGACY_NOTIFICATION_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove("prompted")
                 .apply();
     }
 

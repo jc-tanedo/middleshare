@@ -1,8 +1,6 @@
 package dev.middleshare;
 
 import android.app.Activity;
-import android.content.pm.ResolveInfo;
-import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -12,53 +10,41 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.ArrayList;
 import java.util.List;
 
-/** Small recycled framework grid, with activity icons and the owning app's name. */
+/** Small recycled grid rendering pre-labeled DestinationEntry items with lazy icons. */
 final class FavoriteAppsAdapter extends BaseAdapter {
     private final Activity activity;
-    private final List<Entry> entries = new ArrayList<>();
+    private final List<ShareDestinations.DestinationEntry> entries;
 
-    private static final class Entry {
-        final ResolveInfo info;
-        final String receiver;
-        final String app;
-        Drawable icon;
-
-        Entry(Activity activity, ResolveInfo info) {
-            this.info = info;
-            var pm = activity.getPackageManager();
-            receiver = info.loadLabel(pm).toString();
-            app = info.activityInfo.applicationInfo.loadLabel(pm).toString();
-        }
-    }
-
-    FavoriteAppsAdapter(Activity activity, List<ResolveInfo> apps) {
+    FavoriteAppsAdapter(Activity activity, List<ShareDestinations.DestinationEntry> entries) {
         this.activity = activity;
-        for (ResolveInfo info : apps) entries.add(new Entry(activity, info));
+        this.entries = entries;
     }
 
+    @Override
     public int getCount() {
         return entries.size();
     }
 
-    public ResolveInfo getItem(int position) {
-        return entries.get(position).info;
+    @Override
+    public ShareDestinations.DestinationEntry getItem(int position) {
+        return entries.get(position);
     }
 
+    @Override
     public long getItemId(int position) {
         return position;
     }
 
+    @Override
     public View getView(int position, View recycled, ViewGroup parent) {
         Cell cell = recycled instanceof Cell ? (Cell) recycled : new Cell(activity);
-        Entry entry = entries.get(position);
-        if (entry.icon == null) entry.icon = entry.info.loadIcon(activity.getPackageManager());
-        cell.icon.setImageDrawable(entry.icon);
-        cell.title.setText(entry.receiver);
-        cell.subtitle.setText(entry.app);
-        cell.setContentDescription(entry.app + ", " + entry.receiver);
+        ShareDestinations.DestinationEntry entry = entries.get(position);
+        cell.icon.setImageDrawable(entry.loadIcon(activity.getPackageManager()));
+        cell.title.setText(entry.receiverLabel);
+        cell.subtitle.setText(entry.appLabel);
+        cell.setContentDescription(entry.appLabel + ", " + entry.receiverLabel);
         return cell;
     }
 

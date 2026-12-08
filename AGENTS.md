@@ -17,3 +17,17 @@ The generator audits all ABI bundles and the vendored yt-dlp zipapp. New native 
 Cloud tasks use the existing checkout; do not create a Git worktree unless requested. Source `/workspace/tools/middleshare-env.sh` and pass `-I /workspace/tools/android-test.init.gradle` for JVM tests in this managed environment.
 
 The `core` APK must remain free of video native libraries and yt-dlp; keep those dependencies/resources in the `video` flavor. Preserve the package/version/signature checks on the add-on handoff. Validate both flavors with `testCoreDebugUnitTest testVideoDebugUnitTest lintCoreDebug lintVideoDebug`. Release tags must match `versionName`; retain the persistent signing-secret workflow documented in RELEASING.md. Never commit signing keys or passwords.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues (`jc-tanedo/middleshare`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.

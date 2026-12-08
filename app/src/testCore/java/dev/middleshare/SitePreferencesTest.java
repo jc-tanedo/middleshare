@@ -1,75 +1,72 @@
 package dev.middleshare;
 
 import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
 
-import android.app.AlertDialog;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
+import android.content.DialogInterface;
+import android.os.Looper;
 import android.widget.EditText;
 import android.widget.Spinner;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AlertDialog;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
-import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
 public class SitePreferencesTest {
-    private Button siteButton(View view) {
-        if (view instanceof Button
-                && ((Button) view).getText().toString().equals("Site preferences"))
-            return (Button) view;
-        if (view instanceof ViewGroup)
-            for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
-                Button match = siteButton(((ViewGroup) view).getChildAt(i));
-                if (match != null) return match;
-            }
-        return null;
-    }
-
     @Test
     public void siteEditorValidatesAddsRenamesAndClearsOverrides() {
         var controller = Robolectric.buildActivity(MainActivity.class).setup();
         try {
             MainActivity activity = controller.get();
-            Button sites = siteButton(activity.getWindow().getDecorView());
+            TextView sites = activity.findViewById(R.id.site_overrides_row);
             assertNotNull(sites);
+            assertEquals(activity.getString(R.string.site_overrides_none), sites.getText().toString());
             sites.performClick();
-            ShadowAlertDialog.getLatestAlertDialog()
-                    .getButton(AlertDialog.BUTTON_POSITIVE)
+            ((AlertDialog) ShadowDialog.getLatestDialog())
+                    .getButton(DialogInterface.BUTTON_POSITIVE)
                     .performClick();
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            AlertDialog editor = ShadowAlertDialog.getLatestAlertDialog();
-            editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog editor = (AlertDialog) ShadowDialog.getLatestDialog();
+            editor.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             assertTrue(editor.isShowing());
             assertNotNull(((EditText) editor.findViewById(R.id.video_domain)).getError());
             ((EditText) editor.findViewById(R.id.video_domain))
                     .setText("https://WWW.Example.com/video");
             ((Spinner) editor.findViewById(R.id.video_domain_quality)).setSelection(1);
-            editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            editor.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             assertFalse(editor.isShowing());
             assertEquals(VideoQuality.MOBILE, Settings.getVideoQuality(activity, "example.com"));
+            assertEquals(activity.getString(R.string.site_overrides_one), sites.getText().toString());
             sites.performClick();
-            ShadowAlertDialog.getLatestAlertDialog().getListView().performItemClick(null, 0, 0);
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            editor = ShadowAlertDialog.getLatestAlertDialog();
+            ((AlertDialog) ShadowDialog.getLatestDialog())
+                    .getListView()
+                    .performItemClick(null, 0, 0);
+            shadowOf(Looper.getMainLooper()).idle();
+            editor = (AlertDialog) ShadowDialog.getLatestDialog();
             ((EditText) editor.findViewById(R.id.video_domain)).setText("example.net");
-            editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            editor.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             assertEquals(java.util.List.of("example.net"), Settings.videoQualityHosts(activity));
             assertEquals(VideoQuality.MOBILE, Settings.getVideoQuality(activity, "example.net"));
             sites.performClick();
-            ShadowAlertDialog.getLatestAlertDialog().getListView().performItemClick(null, 0, 0);
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            ShadowAlertDialog.getLatestAlertDialog()
-                    .getButton(AlertDialog.BUTTON_NEUTRAL)
+            ((AlertDialog) ShadowDialog.getLatestDialog())
+                    .getListView()
+                    .performItemClick(null, 0, 0);
+            shadowOf(Looper.getMainLooper()).idle();
+            ((AlertDialog) ShadowDialog.getLatestDialog())
+                    .getButton(DialogInterface.BUTTON_NEUTRAL)
                     .performClick();
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            shadowOf(Looper.getMainLooper()).idle();
             assertTrue(Settings.videoQualityHosts(activity).isEmpty());
             assertEquals(VideoQuality.BEST, Settings.getVideoQuality(activity, "example.net"));
+            assertEquals(activity.getString(R.string.site_overrides_none), sites.getText().toString());
         } finally {
             controller.pause().stop().destroy();
         }

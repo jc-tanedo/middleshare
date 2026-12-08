@@ -1,10 +1,12 @@
 package dev.middleshare;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
+
+import androidx.appcompat.app.AlertDialog;
 
 /** Owns the site preference dialogs; persistent settings remain in Settings. */
 final class SitePreferences {
@@ -14,13 +16,19 @@ final class SitePreferences {
                     .toArray(VideoQuality[]::new);
 
     private final Activity activity;
+    private final Runnable onChanged;
 
-    private SitePreferences(Activity activity) {
+    private SitePreferences(Activity activity, Runnable onChanged) {
         this.activity = activity;
+        this.onChanged = onChanged;
     }
 
     static void show(Activity activity) {
-        new SitePreferences(activity).showSites();
+        show(activity, null);
+    }
+
+    static void show(Activity activity, Runnable onChanged) {
+        new SitePreferences(activity, onChanged).showSites();
     }
 
     private void showSites() {
@@ -29,15 +37,12 @@ final class SitePreferences {
                 hosts.stream()
                         .map(h -> h + "\n" + Settings.getVideoQuality(activity, h).label)
                         .toArray(String[]::new);
-        AlertDialog.Builder builder =
-                new AlertDialog.Builder(activity).setTitle(R.string.site_preferences);
+        var builder = Ui.dialog(activity).setTitle(R.string.site_preferences);
         if (hosts.isEmpty()) builder.setMessage(R.string.no_site_preferences);
         else builder.setItems(labels, (dialog, which) -> editSite(hosts.get(which)));
-        Ui.styleDialog(
-                activity,
-                builder.setPositiveButton(R.string.add_site, (dialog, which) -> editSite(null))
-                        .setNegativeButton(R.string.close, null)
-                        .show());
+        builder.setPositiveButton(R.string.add_site, (dialog, which) -> editSite(null))
+                .setNegativeButton(R.string.close, null)
+                .show();
     }
 
     private void editSite(String existingHost) {
@@ -61,6 +66,8 @@ final class SitePreferences {
                 android.text.InputType.TYPE_CLASS_TEXT
                         | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         domain.setHint(R.string.domain_hint);
+        domain.setTextColor(activity.getColor(R.color.ink));
+        domain.setHintTextColor(activity.getColor(R.color.muted));
         domain.setContentDescription("Website domain");
         Ui.field(activity, domain);
         if (existingHost != null) domain.setText(existingHost);
@@ -80,8 +87,8 @@ final class SitePreferences {
                 if (SITE_QUALITIES[i] == saved) quality.setSelection(i);
         }
         form.addView(quality);
-        AlertDialog.Builder builder =
-                new AlertDialog.Builder(activity)
+        var builder =
+                Ui.dialog(activity)
                         .setTitle(existingHost == null ? R.string.add_site : R.string.edit_site)
                         .setView(form)
                         .setPositiveButton(R.string.save, null)
@@ -89,34 +96,33 @@ final class SitePreferences {
         if (existingHost != null)
             builder.setNeutralButton(
                     R.string.remove,
-                    (d, which) -> Settings.clearVideoQuality(activity, existingHost));
+                    (d, which) -> {
+                        Settings.clearVideoQuality(activity, existingHost);
+                        notifyChanged();
+                    });
         AlertDialog dialog = builder.create();
         dialog.setOnShowListener(
-                d -> {
-                    Ui.styleDialog(activity, dialog);
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                            .setOnClickListener(
-                                    v -> {
-                                        String input = domain.getText().toString().trim();
-                                        String host =
-                                                Settings.videoHost(
-                                                        input.contains("://")
-                                                                ? input
-                                                                : "https://" + input);
-                                        if (host == null || host.isBlank()) {
-                                            domain.setError(
-                                                    activity.getString(R.string.invalid_domain));
-                                            return;
-                                        }
-                                        if (existingHost != null && !existingHost.equals(host))
-                                            Settings.clearVideoQuality(activity, existingHost);
-                                        Settings.setVideoQuality(
-                                                activity,
-                                                host,
-                                                SITE_QUALITIES[quality.getSelectedItemPosition()]);
-                                        dialog.dismiss();
-                                    });
-                });
+                d ->
+                        dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+                                .setOnClickListener(
+                                        v -> {
+                                            try {
+                                                Settings.saveSiteQuality(
+                                                        activity,
+                                                        existingHost,
+                                                        domain.getText().toString(),
+                                                        SITE_QUALITIES[
+                                                                quality.getSelectedItemPosition()]);
+                                                notifyChanged();
+                                                dialog.dismiss();
+                                            } catch (IllegalArgumentException error) {
+                                                domain.setError(error.getMessage());
+                                            }
+                                        }));
         dialog.show();
+    }
+
+    private void notifyChanged() {
+        if (onChanged != null) onChanged.run();
     }
 }

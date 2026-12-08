@@ -1,33 +1,34 @@
 package dev.middleshare;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ComponentName;
+import android.view.View;
 import android.widget.Button;
 import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
+
 /** User-owned favorite preference, kept separate from caller-controlled share extras. */
 final class FavoritePreferences {
-    static void addCard(Activity activity, LinearLayout page) {
-        LinearLayout card = Ui.card(activity, page);
+    static void addToSection(Activity activity, LinearLayout section) {
         Ui.heading(
                 activity,
-                card,
+                section,
                 activity.getString(R.string.favorite_title),
                 activity.getString(R.string.favorite_description));
         TextView current = Ui.text(activity, "", 15, Ui.ACCENT, true);
         current.setId(R.id.favorite_status);
-        card.addView(current);
-        Ui.gap(activity, card, 12);
+        section.addView(current);
+        Ui.gap(activity, section, 12);
         Button choose = Ui.button(activity, R.string.favorite_choose, false);
         choose.setId(R.id.favorite_choose);
-        card.addView(choose, new LinearLayout.LayoutParams(-1, -2));
-        Ui.gap(activity, card, 8);
+        section.addView(choose, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(activity, section, 8);
         Button clear = Ui.button(activity, R.string.favorite_clear, false);
         clear.setId(R.id.favorite_clear);
-        card.addView(clear, new LinearLayout.LayoutParams(-1, -2));
+        section.addView(clear, new LinearLayout.LayoutParams(-1, -2));
         Runnable refresh =
                 () -> {
                     ComponentName favorite = Settings.getFavorite(activity);
@@ -35,8 +36,7 @@ final class FavoritePreferences {
                             favorite == null
                                     ? activity.getString(R.string.favorite_none)
                                     : ShareDestinations.label(activity, favorite));
-                    clear.setVisibility(
-                            favorite == null ? android.view.View.GONE : android.view.View.VISIBLE);
+                    clear.setVisibility(favorite == null ? View.GONE : View.VISIBLE);
                 };
         refresh.run();
         choose.setOnClickListener(v -> showPicker(activity, refresh));
@@ -48,13 +48,13 @@ final class FavoritePreferences {
     }
 
     static void showPicker(Activity activity, Runnable changed) {
-        var apps = ShareDestinations.receivers(activity);
+        var apps = ShareDestinations.catalog(activity);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(
                 Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 8));
         content.addView(
-                Ui.text(activity, activity.getString(R.string.favorite_choose), 24, Ui.INK, true));
+                Ui.text(activity, activity.getString(R.string.favorite_choose), 22, Ui.INK, true));
         Ui.gap(activity, content, 16);
         GridView grid = new GridView(activity);
         grid.setId(R.id.favorite_grid);
@@ -75,7 +75,7 @@ final class FavoritePreferences {
                                 Ui.dp(activity, 96),
                                 activity.getResources().getDisplayMetrics().heightPixels
                                         - Ui.dp(activity, 200)));
-        if (apps.isEmpty())
+        if (apps.isEmpty()) {
             content.addView(
                     Ui.text(
                             activity,
@@ -83,29 +83,28 @@ final class FavoritePreferences {
                             16,
                             Ui.MUTED,
                             false));
-        else content.addView(grid, new LinearLayout.LayoutParams(-1, height));
-        AlertDialog.Builder dialog =
-                new AlertDialog.Builder(activity)
-                        .setView(content)
-                        .setNegativeButton(R.string.cancel, null);
-        AlertDialog shown = dialog.create();
+        } else {
+            content.addView(grid, new LinearLayout.LayoutParams(-1, height));
+        }
+        AlertDialog shown =
+                Ui.dialog(activity).setView(content).setNegativeButton(R.string.cancel, null).create();
         grid.setOnItemClickListener(
                 (parent, view, which, id) -> {
-                    var app = apps.get(which).activityInfo;
-                    if (!ShareDestinations.receiverAllowed(activity, app)) return;
-                    Settings.setFavorite(activity, new ComponentName(app.packageName, app.name));
+                    var entry = apps.get(which);
+                    if (!entry.isStillAllowed(activity)) return;
+                    Settings.setFavorite(activity, entry.component);
                     changed.run();
                     shown.dismiss();
                 });
         shown.show();
-        shown.getWindow().setBackgroundDrawable(Ui.shape(activity, R.color.surface, 28));
-        shown.getWindow()
-                .setLayout(
-                        Math.min(
-                                activity.getResources().getDisplayMetrics().widthPixels
-                                        - Ui.dp(activity, 32),
-                                Ui.dp(activity, 720)),
-                        -2);
-        Ui.styleDialog(activity, shown);
+        if (shown.getWindow() != null) {
+            shown.getWindow()
+                    .setLayout(
+                            Math.min(
+                                    activity.getResources().getDisplayMetrics().widthPixels
+                                            - Ui.dp(activity, 32),
+                                    Ui.dp(activity, 720)),
+                            -2);
+        }
     }
 }

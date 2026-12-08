@@ -7,7 +7,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.net.Uri;
-import android.webkit.MimeTypeMap;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -15,11 +14,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
-import java.util.UUID;
 
 final class ImageProcessor {
     static final long MAX_INPUT_BYTES = 64L * 1024 * 1024;
-    static final long CACHE_LIFETIME_MS = 24L * 60 * 60 * 1000;
+    static final long CACHE_LIFETIME_MS = MediaCache.CACHE_LIFETIME_MS;
 
     static SharedFile process(Context context, Uri source, Settings.Format format)
             throws IOException {
@@ -27,9 +25,6 @@ final class ImageProcessor {
             throw new IOException(
                     "Share an image file from another app. Image links are not supported yet.");
         }
-        File root = ShareProvider.directory(context);
-        if (!root.isDirectory() && !root.mkdirs())
-            throw new IOException("Cannot create temporary image storage.");
         File input = File.createTempFile("incoming-", ".tmp", context.getCacheDir());
         File output = null;
         boolean complete = false;
@@ -58,28 +53,23 @@ final class ImageProcessor {
             }
             boolean webp = isWebp(input);
             String mime = webp ? format.mime : bounds.outMimeType;
-            String extension = webp ? format.extension : extensionFor(mime);
-            output = new File(root, UUID.randomUUID() + extension);
+            String extension = webp ? format.extension : MediaCache.extensionForImageMime(mime);
+            SharedFile staged;
             if (webp) {
+                output = MediaCache.newOutputFile(context, extension);
                 convert(input, output, format);
-            } else if (!input.renameTo(output)) {
-                throw new IOException("Cannot prepare the image for sharing.");
+                staged = new SharedFile(context, output, mime);
+            } else {
+                staged = MediaCache.stageFile(context, input, extension, mime);
+                output = staged.file;
             }
             checkCancelled();
             complete = true;
-            return new SharedFile(context, output, mime);
+            return staged;
         } finally {
             input.delete();
             if (!complete && output != null) output.delete();
         }
-    }
-
-    private static String extensionFor(String mime) throws IOException {
-        if ("image/jpeg".equals(mime)) return ".jpg";
-        String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
-        if (ext == null || !ext.matches("[a-z0-9]{1,10}"))
-            throw new IOException("This image format is not supported yet.");
-        return "." + ext;
     }
 
     static boolean isWebp(File input) throws IOException {
@@ -155,14 +145,7 @@ final class ImageProcessor {
     }
 
     static void cleanExpired(Context context) {
-        long cutoff = System.currentTimeMillis() - CACHE_LIFETIME_MS;
-        File[] files = ShareProvider.directory(context).listFiles();
-        if (files != null) for (File file : files) if (file.lastModified() < cutoff) file.delete();
-        File[] jobs =
-                context.getCacheDir()
-                        .listFiles((dir, name) -> name.matches("video-[a-f0-9\\-]{36}"));
-        if (jobs != null)
-            for (File job : jobs) if (job.lastModified() < cutoff) CacheFiles.deleteTree(job);
+        MediaCache.cleanExpired(context);
     }
 
     private static final class ImageTooLargeException extends RuntimeException {}

@@ -8,7 +8,9 @@ import android.os.Looper;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
+import android.widget.TextView;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -17,66 +19,46 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
-import java.util.concurrent.CountDownLatch;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
 public class VideoQualityActivityTest {
-    private static final AtomicInteger loads = new AtomicInteger();
-    private static final AtomicInteger stops = new AtomicInteger();
-    private static CountDownLatch gate;
-    private static final java.util.concurrent.atomic.AtomicBoolean failNext =
-            new java.util.concurrent.atomic.AtomicBoolean();
-
-    public static class FixtureActivity extends VideoQualityActivity {
-        @Override
-        VideoFormatsJob newLookup() {
-            loads.incrementAndGet();
-            return new VideoFormatsJob(
-                    () -> {
-                        gate.await();
-                        if (failNext.getAndSet(false))
-                            throw new java.io.IOException("Fixture offline");
-                        return VideoFormat.parse(VideoFormatsTest.METADATA);
-                    },
-                    stops::incrementAndGet);
-        }
-    }
-
     @Before
     public void setup() {
         shadowOf(RuntimeEnvironment.getApplication())
                 .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
-        loads.set(0);
-        stops.set(0);
-        failNext.set(false);
-        gate = new CountDownLatch(0);
+    }
+
+    @After
+    public void teardown() {
+        VideoQualityActivity.setLookupFactoryForTest(null);
     }
 
     private Intent incoming(VideoQuality quality) {
-        return new Intent(RuntimeEnvironment.getApplication(), FixtureActivity.class)
+        return new Intent(RuntimeEnvironment.getApplication(), VideoQualityActivity.class)
                 .putExtra(Intent.EXTRA_TEXT, "https://example.org/video")
                 .putExtra(VideoAddon.QUALITY, quality.name());
     }
 
-    private void waitForFormats(FixtureActivity activity) throws Exception {
-        long deadline = System.nanoTime() + 5_000_000_000L;
-        while (!activity.findViewById(R.id.video_download).isEnabled()
-                && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle();
-            Thread.sleep(10);
-        }
-        assertTrue(
-                "Formats never became ready",
-                activity.findViewById(R.id.video_download).isEnabled());
-        shadowOf(Looper.getMainLooper()).idle();
-    }
-
     @Test
     public void presetsDoNotLoadFormatsAndDownloadCarriesChosenPreset() {
+        AtomicInteger loads = new AtomicInteger();
+        VideoQualityActivity.setLookupFactoryForTest(
+                (context, link) -> {
+                    loads.incrementAndGet();
+                    return new VideoExtractor.FormatLookup(
+                            () -> VideoFormat.parse(VideoFormatsTest.METADATA),
+                            () -> {},
+                            Runnable::run,
+                            Runnable::run);
+                });
         var controller =
-                Robolectric.buildActivity(FixtureActivity.class, incoming(VideoQuality.MOBILE))
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.MOBILE))
                         .setup();
         try {
             assertEquals(0, loads.get());
@@ -94,16 +76,27 @@ public class VideoQualityActivityTest {
     }
 
     @Test
-    public void customLoadsOnlyOnSelectionCachesResultsAndDownloadsExactChoice() throws Exception {
+    public void customLoadsOnlyOnSelectionCachesResultsAndDownloadsExactChoice() {
+        AtomicInteger loads = new AtomicInteger();
+        VideoQualityActivity.setLookupFactoryForTest(
+                (context, link) -> {
+                    loads.incrementAndGet();
+                    return new VideoExtractor.FormatLookup(
+                            () -> VideoFormat.parse(VideoFormatsTest.METADATA),
+                            () -> {},
+                            Runnable::run,
+                            Runnable::run);
+                });
         var controller =
-                Robolectric.buildActivity(FixtureActivity.class, incoming(VideoQuality.STANDARD))
+                Robolectric.buildActivity(
+                                VideoQualityActivity.class, incoming(VideoQuality.STANDARD))
                         .setup();
         try {
-            FixtureActivity activity = controller.get();
+            VideoQualityActivity activity = controller.get();
             assertEquals(0, loads.get());
             RadioButton custom = activity.findViewById(R.id.video_custom);
             custom.performClick();
-            waitForFormats(activity);
+            shadowOf(Looper.getMainLooper()).idle();
             assertEquals(1, loads.get());
             RadioGroup group = (RadioGroup) custom.getParent();
             ((RadioButton) group.getChildAt(0)).performClick();
@@ -123,10 +116,21 @@ public class VideoQualityActivityTest {
     }
 
     @Test
-    public void rotatingDuringCustomLookupRetainsItAndLeavingCustomCancelsIt() throws Exception {
-        gate = new CountDownLatch(1);
+    public void rotatingDuringCustomLookupRetainsItAndLeavingCustomCancelsIt() {
+        AtomicInteger loads = new AtomicInteger();
+        AtomicInteger stops = new AtomicInteger();
+        List<Runnable> pendingWork = new ArrayList<>();
+        VideoQualityActivity.setLookupFactoryForTest(
+                (context, link) -> {
+                    loads.incrementAndGet();
+                    return new VideoExtractor.FormatLookup(
+                            () -> VideoFormat.parse(VideoFormatsTest.METADATA),
+                            stops::incrementAndGet,
+                            pendingWork::add,
+                            Runnable::run);
+                });
         var controller =
-                Robolectric.buildActivity(FixtureActivity.class, incoming(VideoQuality.CUSTOM))
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.CUSTOM))
                         .setup();
         try {
             assertEquals(1, loads.get());
@@ -139,21 +143,31 @@ public class VideoQualityActivityTest {
             assertEquals(1, stops.get());
             assertTrue(controller.get().findViewById(R.id.video_download).isEnabled());
         } finally {
-            gate.countDown();
+            pendingWork.clear();
             controller.pause().stop().destroy();
         }
     }
 
     @Test
-    public void completedLookupAndChosenFormatSurviveRotationWithoutRefetch() throws Exception {
+    public void completedLookupAndChosenFormatSurviveRotationWithoutRefetch() {
+        AtomicInteger loads = new AtomicInteger();
+        VideoQualityActivity.setLookupFactoryForTest(
+                (context, link) -> {
+                    loads.incrementAndGet();
+                    return new VideoExtractor.FormatLookup(
+                            () -> VideoFormat.parse(VideoFormatsTest.METADATA),
+                            () -> {},
+                            Runnable::run,
+                            Runnable::run);
+                });
         var controller =
-                Robolectric.buildActivity(FixtureActivity.class, incoming(VideoQuality.CUSTOM))
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.CUSTOM))
                         .setup();
         try {
-            waitForFormats(controller.get());
+            shadowOf(Looper.getMainLooper()).idle();
             ((Spinner) controller.get().findViewById(R.id.video_formats)).setSelection(1);
             controller.recreate();
-            waitForFormats(controller.get());
+            shadowOf(Looper.getMainLooper()).idle();
             assertEquals(1, loads.get());
             controller.get().findViewById(R.id.video_download).performClick();
             assertEquals(
@@ -167,23 +181,33 @@ public class VideoQualityActivityTest {
     }
 
     @Test
-    public void failedLookupDoesNotEnableDownloadAndCustomCanBeRetried() throws Exception {
-        failNext.set(true);
+    public void specificLookupErrorReachesStatusViewAndCustomCanBeRetried() {
+        AtomicInteger loads = new AtomicInteger();
+        AtomicBoolean failNext = new AtomicBoolean(true);
+        VideoQualityActivity.setLookupFactoryForTest(
+                (context, link) -> {
+                    loads.incrementAndGet();
+                    return new VideoExtractor.FormatLookup(
+                            () -> {
+                                if (failNext.getAndSet(false))
+                                    throw new IOException(
+                                            "This video is age-restricted and requires signing"
+                                                    + " in.");
+                                return VideoFormat.parse(VideoFormatsTest.METADATA);
+                            },
+                            () -> {},
+                            Runnable::run,
+                            Runnable::run);
+                });
         var controller =
-                Robolectric.buildActivity(FixtureActivity.class, incoming(VideoQuality.CUSTOM))
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.CUSTOM))
                         .setup();
         try {
-            android.widget.TextView status =
-                    controller.get().findViewById(R.id.video_format_status);
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while (!status.getText().toString().contains("retry") && System.nanoTime() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle();
-                Thread.sleep(10);
-            }
-            assertTrue(status.getText().toString().contains("retry"));
+            TextView status = controller.get().findViewById(R.id.video_format_status);
+            assertTrue(status.getText().toString().contains("age-restricted"));
             assertFalse(controller.get().findViewById(R.id.video_download).isEnabled());
             controller.get().findViewById(R.id.video_custom).performClick();
-            waitForFormats(controller.get());
+            assertTrue(controller.get().findViewById(R.id.video_download).isEnabled());
             assertEquals(2, loads.get());
         } finally {
             controller.pause().stop().destroy();
@@ -194,12 +218,9 @@ public class VideoQualityActivityTest {
     public void notificationPermissionDenialStillStartsAConfirmedDownload() {
         var app = RuntimeEnvironment.getApplication();
         shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
-        app.getSharedPreferences("video-notifications", android.content.Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .commit();
+        Settings.clearNotificationPrompted(app);
         var controller =
-                Robolectric.buildActivity(FixtureActivity.class, incoming(VideoQuality.BEST))
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.BEST))
                         .setup();
         try {
             controller.get().findViewById(R.id.video_download).performClick();

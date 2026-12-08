@@ -20,9 +20,15 @@ def runtimeArtifacts = {
                 throw new GradleException("Third-party credits need a provenance entry for local/project dependency ${artifact.id}. Update the credits generator before shipping it.")
             }
             def id = artifact.id.componentIdentifier.toString()
-            def row = [id: id, file: artifact.file.absolutePath, sha256: sha256(artifact.file)]
-            if (byId[id] && byId[id].sha256 != row.sha256) throw new GradleException("Different runtime artifacts use the same coordinate: $id")
-            byId[id] = row
+            def flavor = name.startsWith('core') ? 'core' : 'video'
+            def fileSha = sha256(artifact.file)
+            def row = byId[id]
+            if (row) {
+                if (row.sha256 != fileSha) throw new GradleException("Different runtime artifacts use the same coordinate: $id")
+                if (!row.flavors.contains(flavor)) row.flavors << flavor
+            } else {
+                byId[id] = [id: id, file: artifact.file.absolutePath, sha256: fileSha, flavors: [flavor]]
+            }
         }
     }
     byId.values().sort { it.id }

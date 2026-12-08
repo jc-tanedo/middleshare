@@ -17,4 +17,26 @@
     <item name="share_cancel" type="id" />
     <item name="download_actions" type="id" />
     <item name="favorite_grid" type="id" />
+    <item name="transfer_open" type="id" />
+    <item name="transfer_discard" type="id" />
+    <item name="transfers_empty" type="id" />
+    <item name="section_sharing" type="id" />
+    <item name="section_media" type="id" />
+    <item name="section_addon" type="id" />
+    <item name="section_app" type="id" />
+    <item name="format_group" type="id" />
+    <item name="format_jpeg" type="id" />
+    <item name="format_png" type="id" />
+    <item name="site_overrides_row" type="id" />
+    <item name="addon_status_badge" type="id" />
+    <item name="theme_group" type="id" />
+    <item name="theme_system" type="id" />
+    <item name="theme_light" type="id" />
+    <item name="theme_dark" type="id" />
+    <item name="help_toggle" type="id" />
+    <item name="help_content" type="id" />
+    <item name="video_downloads" type="id" />
+    <item name="share_progress_bar" type="id" />
+    <item name="share_destination_pill" type="id" />
+    <item name="transfer_progress_bar" type="id" />
 </resources>

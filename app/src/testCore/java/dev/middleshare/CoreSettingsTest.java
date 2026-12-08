@@ -1,12 +1,21 @@
 package dev.middleshare;
 
 import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.os.Looper;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AlertDialog;
+
+import com.google.android.material.button.MaterialButtonToggleGroup;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
@@ -16,13 +25,16 @@ public class CoreSettingsTest {
         var controller = Robolectric.buildActivity(MainActivity.class).setup();
         try {
             assertEquals(VideoQuality.BEST, Settings.getVideoQuality(controller.get()));
-            android.widget.Spinner picker = controller.get().findViewById(R.id.video_quality);
-            picker.setSelection(VideoQuality.CUSTOM.ordinal());
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            controller.get().findViewById(R.id.video_quality).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertNotNull(dialog);
+            dialog.getListView().performItemClick(null, VideoQuality.CUSTOM.ordinal(), 0);
+            shadowOf(Looper.getMainLooper()).idle();
             assertEquals(VideoQuality.CUSTOM, Settings.getVideoQuality(controller.get()));
             controller.recreate();
-            picker = controller.get().findViewById(R.id.video_quality);
-            assertEquals(VideoQuality.CUSTOM.ordinal(), picker.getSelectedItemPosition());
+            TextView summary = controller.get().findViewById(R.id.video_quality);
+            assertEquals(VideoQuality.CUSTOM.label, summary.getText().toString());
         } finally {
             controller.pause().stop().destroy();
         }
@@ -31,11 +43,15 @@ public class CoreSettingsTest {
     @Test
     public void formatPersistsAcrossScreenRecreation() {
         var controller = Robolectric.buildActivity(MainActivity.class).setup();
-        MainActivity activity = controller.get();
-        ((android.widget.RadioButton) activity.findViewById(2)).performClick();
-        assertEquals(Settings.Format.PNG, Settings.getFormat(activity));
-        controller.recreate();
-        assertTrue(((android.widget.RadioButton) controller.get().findViewById(2)).isChecked());
-        controller.pause().stop().destroy();
+        try {
+            MainActivity activity = controller.get();
+            activity.findViewById(R.id.format_png).performClick();
+            assertEquals(Settings.Format.PNG, Settings.getFormat(activity));
+            controller.recreate();
+            MaterialButtonToggleGroup group = controller.get().findViewById(R.id.format_group);
+            assertEquals(R.id.format_png, group.getCheckedButtonId());
+        } finally {
+            controller.pause().stop().destroy();
+        }
     }
 }

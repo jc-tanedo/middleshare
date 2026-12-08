@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
-import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -55,7 +55,7 @@ public class FavoriteShareTest {
         try {
             controller.get().findViewById(R.id.favorite_choose).performClick();
             android.widget.GridView grid =
-                    ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.favorite_grid);
+                    ShadowDialog.getLatestDialog().findViewById(R.id.favorite_grid);
             assertNotNull(grid);
             assertNotNull(
                     ((android.widget.ImageView)
@@ -99,27 +99,27 @@ public class FavoriteShareTest {
         ComponentName batch = new ComponentName("example.batch", "example.batch.Chat");
         receiver(content, Intent.ACTION_SEND, "image/jpeg", true, "Content App");
         receiver(batch, Intent.ACTION_SEND_MULTIPLE, "image/png", false, "Batch App");
-        var apps = ShareDestinations.receivers(context);
+        var apps = ShareDestinations.catalog(context);
         assertEquals(3, apps.size());
         assertEquals(
                 1,
                 apps.stream()
-                        .filter(info -> info.activityInfo.packageName.equals("example.content"))
+                        .filter(entry -> entry.component.getPackageName().equals("example.content"))
                         .count());
         assertEquals(
                 1,
                 apps.stream()
-                        .filter(info -> info.activityInfo.packageName.equals("example.batch"))
+                        .filter(entry -> entry.component.getPackageName().equals("example.batch"))
                         .count());
         var controller = Robolectric.buildActivity(MainActivity.class).setup();
         try {
             controller.get().findViewById(R.id.favorite_choose).performClick();
             android.widget.GridView grid =
-                    ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.favorite_grid);
+                    ShadowDialog.getLatestDialog().findViewById(R.id.favorite_grid);
             for (int i = 0; i < grid.getCount(); i++) {
-                android.content.pm.ResolveInfo info =
-                        (android.content.pm.ResolveInfo) grid.getAdapter().getItem(i);
-                if (!info.activityInfo.packageName.equals("example.content")) continue;
+                ShareDestinations.DestinationEntry entry =
+                        (ShareDestinations.DestinationEntry) grid.getAdapter().getItem(i);
+                if (!entry.component.getPackageName().equals("example.content")) continue;
                 var cell = grid.getAdapter().getView(i, null, grid);
                 assertEquals("Content App, Chat", cell.getContentDescription());
                 grid.performItemClick(cell, i, i);
@@ -147,15 +147,15 @@ public class FavoriteShareTest {
         assertFalse(info.enabled);
         assertTrue(ShareDestinations.receiverAllowed(context, info));
         assertTrue(
-                ShareDestinations.receivers(context).stream()
-                        .anyMatch(app -> alias.getClassName().equals(app.activityInfo.name)));
+                ShareDestinations.catalog(context).stream()
+                        .anyMatch(app -> alias.equals(app.component)));
         SharedFile file =
                 new SharedFile(
                         context,
                         new File(ShareProvider.directory(context), UUID.randomUUID() + ".png"),
                         "image/png");
         assertNotNull(
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), alias));
         pm.setComponentEnabledSetting(
                 alias,
@@ -163,7 +163,7 @@ public class FavoriteShareTest {
                 android.content.pm.PackageManager.DONT_KILL_APP);
         assertFalse(ShareDestinations.receiverAllowed(context, info));
         assertNull(
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), alias));
     }
 
@@ -180,7 +180,7 @@ public class FavoriteShareTest {
                         new File(ShareProvider.directory(context), UUID.randomUUID() + ".png"),
                         "image/png");
         Intent outgoing =
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), content);
         assertNotNull(outgoing);
         assertEquals(content, outgoing.getComponent());
@@ -188,10 +188,11 @@ public class FavoriteShareTest {
         assertEquals(file.uri, outgoing.getParcelableExtra(Intent.EXTRA_STREAM));
         assertTrue((outgoing.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
         assertNull(
-                ShareDestinations.outgoing(
+                OutgoingShareDispatcher.buildTargeted(
                         context, java.util.Collections.singletonList(file), batch));
         assertNotNull(
-                ShareDestinations.outgoing(context, java.util.Arrays.asList(file, file), batch));
+                OutgoingShareDispatcher.buildTargeted(
+                        context, java.util.Arrays.asList(file, file), batch));
     }
 
     @Test
@@ -234,11 +235,44 @@ public class FavoriteShareTest {
     public void videoFavoriteHandoffIsExplicitAndProtectedByASignaturePermission()
             throws Exception {
         Settings.setFavorite(context, target);
-        var controller = Robolectric.buildActivity(FavoriteShareActivity.class).create();
+        var main =
+                context.getPackageManager()
+                        .getPackageInfo(
+                                context.getPackageName(),
+                                android.content.pm.PackageManager.GET_SIGNATURES);
+        main.signatures =
+                new android.content.pm.Signature[] {
+                    new android.content.pm.Signature(new byte[] {1})
+                };
+        shadowOf(context.getPackageManager()).installPackage(main);
+        android.content.pm.PackageInfo addon = new android.content.pm.PackageInfo();
+        addon.packageName = ShareIdentity.VIDEO_PACKAGE;
+        addon.setLongVersionCode(VideoAddon.MIN_VERSION);
+        addon.signatures = main.signatures;
+        addon.applicationInfo = new android.content.pm.ApplicationInfo();
+        addon.applicationInfo.packageName = addon.packageName;
+        addon.applicationInfo.enabled = true;
+        ActivityInfo addonShare = new ActivityInfo();
+        addonShare.name = ShareIdentity.SHARE_ACTIVITY_CLASS;
+        addonShare.packageName = addon.packageName;
+        addonShare.applicationInfo = addon.applicationInfo;
+        addonShare.enabled = true;
+        addonShare.exported = true;
+        addon.activities = new ActivityInfo[] {addonShare};
+        shadowOf(context.getPackageManager()).installPackage(addon);
+
+        Intent incoming =
+                new Intent(context, FavoriteShareActivity.class)
+                        .setAction(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "https://example.org/video");
+        var controller = Robolectric.buildActivity(FavoriteShareActivity.class, incoming).setup();
         try {
-            Intent next = controller.get().videoHandoff("https://example.org/video");
+            Intent next = shadowOf(controller.get()).getNextStartedActivity();
+            assertNotNull(next);
             assertEquals(
-                    "dev.middleshare.FavoriteVideoActivity", next.getComponent().getClassName());
+                    ShareIdentity.FAVORITE_VIDEO_ACTIVITY_CLASS,
+                    next.getComponent().getClassName());
             assertEquals(target.flattenToString(), next.getStringExtra(VideoAddon.DESTINATION));
             var permission =
                     context.getPackageManager()
@@ -248,7 +282,7 @@ public class FavoriteShareTest {
                     permission.protectionLevel
                             & android.content.pm.PermissionInfo.PROTECTION_MASK_BASE);
         } finally {
-            controller.destroy();
+            controller.pause().stop().destroy();
         }
     }
 }

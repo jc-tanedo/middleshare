@@ -48,4 +48,23 @@ public class VideoFormatsTest {
     public void playlistMetadataUsesTheFirstRequestedVideo() throws Exception {
         assertEquals(2, VideoFormat.parse("{\"entries\":[" + METADATA + "]}").size());
     }
+
+    @Test
+    public void facebookProgressiveHdAndSdWithoutCodecFieldsArePreserved() throws Exception {
+        String facebookJson =
+                "{\"formats\":["
+                        + "{\"format_id\":\"sd\",\"url\":\"https://video.fbcdn.net/sd.mp4\",\"ext\":\"mp4\"},"
+                        + "{\"format_id\":\"hd\",\"url\":\"https://video.fbcdn.net/hd.mp4\",\"ext\":\"mp4\",\"vcodec\":\"unknown\",\"acodec\":\"unknown\"},"
+                        + "{\"format_id\":\"audio_only\",\"vcodec\":\"none\",\"acodec\":\"mp4a\",\"ext\":\"m4a\"}"
+                        + "]}";
+        var formats = VideoFormat.parse(facebookJson);
+        assertEquals(2, formats.size());
+        assertEquals("hd", formats.get(0).id);
+        assertFalse(formats.get(0).needsAudio);
+        assertTrue(formats.get(0).label.contains("HD"));
+        assertTrue(formats.get(0).label.contains("includes audio"));
+        assertEquals("sd", formats.get(1).id);
+        assertFalse(formats.get(1).needsAudio);
+        assertTrue(formats.get(1).label.contains("SD"));
+    }
 }

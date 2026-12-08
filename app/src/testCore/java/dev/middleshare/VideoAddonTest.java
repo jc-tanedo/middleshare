@@ -18,7 +18,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
-import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
@@ -140,8 +140,8 @@ public class VideoAddonTest {
         var controller = Robolectric.buildActivity(ShareActivity.class, incoming).setup();
         try {
             assertNull(shadowOf(controller.get()).getNextStartedActivity());
-            var dialog = ShadowAlertDialog.getLatestAlertDialog();
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            var dialog = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();
             var releases = shadowOf(controller.get()).getNextStartedActivity();
             assertEquals(Intent.ACTION_VIEW, releases.getAction());
