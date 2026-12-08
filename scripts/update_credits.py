@@ -164,7 +164,18 @@ with zipfile.ZipFile(payload) as archive:
     library_js = archive.read('yt_dlp_ejs/yt/solver/lib.min.js').decode()
     banner = re.match(r'/\*![\s\S]*?\*/', library_js).group(0)
     (LICENSES / 'ejs-third-party-notices.txt').write_text(banner)
-    dependencies = re.findall(r'Name: ([^\n]+)\n \* Version: ([^\n]+)\n \* License: ([^\n]+)\n \* Repository: ([^\n]+)', banner)
+    dependencies = []
+    for block in re.split(r'(?=^ \* Name: )', banner, flags=re.M):
+        fields = {
+            key: value.strip()
+            for key, value in re.findall(
+                r'^ \* (Name|Version|License|Repository): (.+)$', block, re.M
+            )
+        }
+        if {'Name', 'Version', 'License', 'Repository'} <= fields.keys():
+            dependencies.append(
+                (fields['Name'], fields['Version'], fields['License'], fields['Repository'])
+            )
     if not dependencies: raise ValueError('Review EJS dependency notices: no dependencies were identified')
     for name, ver, license_id, source in dependencies:
         records.append(dict(id='javascript:' + name, name=name, version=ver,

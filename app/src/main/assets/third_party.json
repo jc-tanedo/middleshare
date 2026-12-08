@@ -60,7 +60,7 @@
     "third_party/additional-components.json": "c34b320baecffa40648052cd603b171481f9d141e7e39d9624fbb72ea5cdc302",
     "third_party/license-sources.json": "fd4e1e52dde3c1d669b9574481e809c2a63461f746e325bb939e96c64efecd2d",
     "third_party/native-components.json": "77b998c6f79423751ea5abcbd18e52af1a451089a80db89cefff9d8570a9edb4",
-    "scripts/update_credits.py": "20106c7f221269478e7b8687f13f1fc8417c250dda0726d07a8b25f3c4553dea"
+    "scripts/update_credits.py": "64af6759f2ff89c821ebc6eda3bbd14ff3c3a3fd2bbf9aff8dfed2c34b999e2a"
   },
   "licenseHashes": {
     "licenses/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
@@ -84,7 +84,7 @@
     "licenses/Zlib.txt": "bfb1112d49db5b1daecdfef24bd7e2f3ea0bafb33aa67aa0ab51e2bf8407c03d",
     "licenses/bzip2-1.0.6.txt": "0a56dbabe7d2ff65dea26e8b795fe42c6204a192b974d8e9304fe356ccda9fd1",
     "licenses/ci-s3-sdk.txt": "921a54b58b19d880c64abc76d1ab7656bdc9593483d1aa08ecf1cc884bd7dcb4",
-    "licenses/ejs-third-party-notices.txt": "af3fb5c4a9d3c83bc77fb566bb26caeea5ba67a19adc9837063401bed8c93373",
+    "licenses/ejs-third-party-notices.txt": "7a5374d97744c154a1701e5c7d125324f749d216292e7ad62711100c2c31026f",
     "licenses/libass-notices.txt": "f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c",
     "licenses/libtheora-notices.txt": "8417fad7da775735564e209484a2e011e0fa201e94f01fdbee6e4977e478e6fc",
     "licenses/llvm-libcxx-notices.txt": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
@@ -105,7 +105,7 @@
     "licenses/vmaf-notices.txt": "a6fdb51d02b9dfe198e55534bb8047fe6d756eda117f4ff83de98f92c1952710"
   },
   "vendoredFiles": {
-    "app/src/video/res/raw/ytdlp": "b7af77f686e95f7845ce8d09d21957718febb8b48b30555adb9dd2292ad7bf14",
+    "app/src/video/res/raw/ytdlp": "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d",
     "scripts/s3-sdk-lock.json": "571bb1086abd7fdae0c35841b0a533d9bd4323d4be677b4a3e921d951a7fb739"
   },
   "components": [
@@ -2991,7 +2991,7 @@
     {
       "id": "javascript:meriyah",
       "name": "meriyah",
-      "version": "6.1.4",
+      "version": "7.4.2",
       "category": "Optional video add-on · runtimes and codecs",
       "license": "ISC",
       "source": "https://github.com/meriyah/meriyah",
@@ -4308,7 +4308,7 @@
     {
       "id": "vendored:yt-dlp",
       "name": "yt-dlp",
-      "version": "2026.10.21",
+      "version": "2026.12.06",
       "category": "Optional video add-on · runtimes and codecs",
       "license": "Unlicense",
       "source": "https://github.com/yt-dlp/yt-dlp",
@@ -4322,7 +4322,7 @@
     {
       "id": "vendored:yt-dlp-ejs",
       "name": "yt-dlp EJS",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "category": "Optional video add-on · runtimes and codecs",
       "license": "Unlicense",
       "source": "https://github.com/yt-dlp/ejs",

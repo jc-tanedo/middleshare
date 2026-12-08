@@ -14,8 +14,8 @@ import java.security.NoSuchAlgorithmException;
 
 /** Updates the wrapper's extracted zipapp from the verified payload shipped in this APK. */
 final class BundledYtDlp {
-    static final String VERSION = "2026.10.21";
-    static final String SHA256 = "b7af77f686e95f7845ce8d09d21957718febb8b48b30555adb9dd2292ad7bf14";
+    static final String VERSION = "2026.12.06";
+    static final String SHA256 = "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d";
 
     static synchronized void install(Context context) throws IOException {
         File target = new File(context.getNoBackupFilesDir(), "youtubedl-android/yt-dlp/yt-dlp");

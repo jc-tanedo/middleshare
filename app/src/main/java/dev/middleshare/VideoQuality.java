@@ -23,9 +23,13 @@ enum VideoQuality {
         }
     }
 
+    static boolean isValidFormatId(String id) {
+        return id != null && id.matches("[A-Za-z0-9_.-]{1,128}");
+    }
+
     String selector(String id, boolean needsAudio) {
         if (this == CUSTOM) {
-            if (id == null || !id.matches("[A-Za-z0-9_.-]{1,128}"))
+            if (!isValidFormatId(id))
                 throw new IllegalArgumentException("Choose a video format before downloading.");
             return needsAudio ? id + "+ba/" + id : id;
         }

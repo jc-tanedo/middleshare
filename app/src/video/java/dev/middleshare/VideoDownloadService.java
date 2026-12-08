@@ -59,7 +59,7 @@ public final class VideoDownloadService extends Service implements VideoTransfer
                     getSystemService(PowerManager.class)
                             .newWakeLock(
                                     PowerManager.PARTIAL_WAKE_LOCK, "MiddleShare:video-download");
-            wakeLock.acquire(VideoDownloader.MAX_DURATION_MS + 60_000);
+            wakeLock.acquire(VideoExtractor.MAX_DURATION_MS + 60_000);
         }
         changed(task);
         return START_NOT_STICKY;

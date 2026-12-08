@@ -3,12 +3,9 @@ package dev.middleshare;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.net.IDN;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 
 final class Settings {
     static final int JPEG_QUALITY = 92;
@@ -38,15 +35,7 @@ final class Settings {
     }
 
     static String videoHost(String link) {
-        try {
-            String host = URI.create(link).getHost();
-            if (host == null) return null;
-            host = IDN.toASCII(host).toLowerCase(Locale.ROOT);
-            if (host.startsWith("www.")) host = host.substring(4);
-            return host;
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
+        return FacebookUrls.normalizedHost(link);
     }
 
     static VideoQuality getVideoQuality(Context context, String host) {

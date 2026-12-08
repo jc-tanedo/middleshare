@@ -27,7 +27,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35, shadows = TestStorage.class)
+@Config(sdk = 35)
 public class BackgroundVideoTest {
     private Context context;
     private CountDownLatch gate;
@@ -39,7 +39,6 @@ public class BackgroundVideoTest {
         context = RuntimeEnvironment.getApplication();
         shadowOf(RuntimeEnvironment.getApplication())
                 .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
-        TestStorage.allocatable = 2L * 1024 * 1024 * 1024;
         gate = new CountDownLatch(1);
         var pm = shadowOf(context.getPackageManager());
         ActivityInfo info = pm.addActivityIfNotPresent(TARGET);
@@ -79,7 +78,8 @@ public class BackgroundVideoTest {
                             public void cancel(String id) {
                                 gate.countDown();
                             }
-                        });
+                        },
+                        path -> 2L * 1024 * 1024 * 1024);
         return VideoTransfers.create(
                 context,
                 "https://example.org/video?private=query",

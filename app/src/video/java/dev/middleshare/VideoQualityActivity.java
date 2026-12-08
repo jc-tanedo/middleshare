@@ -12,13 +12,23 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 /** The format lookup starts only when Custom becomes the selected option. */
-public class VideoQualityActivity extends SheetActivity implements VideoFormatsJob.Listener {
+public class VideoQualityActivity extends SheetActivity implements VideoExtractor.FormatLookupListener {
     private static final int REQUEST_NOTIFICATIONS = 42;
+
+    interface FormatLookupFactory {
+        VideoExtractor.FormatLookup start(android.content.Context context, String link);
+    }
+
+    private static FormatLookupFactory lookupFactoryForTest;
+
+    static void setLookupFactoryForTest(FormatLookupFactory factory) {
+        lookupFactoryForTest = factory;
+    }
 
     private String link;
     private boolean notificationPrompted;
     private VideoQuality quality = VideoQuality.BEST;
-    private VideoFormatsJob lookup;
+    private VideoExtractor.FormatLookup lookup;
     private TextView status;
     private Spinner formats;
     private Button download;
@@ -26,11 +36,11 @@ public class VideoQualityActivity extends SheetActivity implements VideoFormatsJ
     private int selectedFormat;
 
     private static final class Retained {
-        final VideoFormatsJob lookup;
+        final VideoExtractor.FormatLookup lookup;
         final VideoQuality quality;
         final int selected;
 
-        Retained(VideoFormatsJob lookup, VideoQuality quality, int selected) {
+        Retained(VideoExtractor.FormatLookup lookup, VideoQuality quality, int selected) {
             this.lookup = lookup;
             this.quality = quality;
             this.selected = selected;
@@ -141,12 +151,14 @@ public class VideoQualityActivity extends SheetActivity implements VideoFormatsJ
         }
     }
 
-    VideoFormatsJob newLookup() {
-        return new VideoFormatsJob(getApplicationContext(), link);
+    private VideoExtractor.FormatLookup newLookup() {
+        return lookupFactoryForTest != null
+                ? lookupFactoryForTest.start(getApplicationContext(), link)
+                : new VideoExtractor(getApplicationContext()).startFormatLookup(link);
     }
 
     @Override
-    public void ready(VideoFormatsJob result) {
+    public void ready(VideoExtractor.FormatLookup result) {
         if (isFinishing() || quality != VideoQuality.CUSTOM) return;
         if (result.error != null || result.formats == null || result.formats.isEmpty()) {
             status.setText(
