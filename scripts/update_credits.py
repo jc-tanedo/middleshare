@@ -51,9 +51,20 @@ def pom(coordinate, artifact=None):
     elif target.exists():
         data = target.read_bytes()
     else:
-        base = 'https://dl.google.com/dl/android/maven2' if group.startswith('androidx.') else 'https://repo.maven.apache.org/maven2'
-        url = f'{base}/{group.replace(".", "/")}/{name}/{version}/{name}-{version}.pom'
-        data = urllib.request.urlopen(url, timeout=30).read()
+        bases = ['https://dl.google.com/dl/android/maven2', 'https://repo.maven.apache.org/maven2']
+        if not group.startswith(('androidx.', 'com.google.android.')):
+            bases.reverse()
+        data = None
+        last_error = None
+        for base in bases:
+            url = f'{base}/{group.replace(".", "/")}/{name}/{version}/{name}-{version}.pom'
+            try:
+                data = urllib.request.urlopen(url, timeout=30).read()
+                break
+            except Exception as error:
+                last_error = error
+        if data is None:
+            raise last_error
         target.write_bytes(data)
     tree = ET.fromstring(data)
     for node in tree.iter(): node.tag = node.tag.rsplit('}', 1)[-1]
@@ -97,8 +108,9 @@ for artifact in artifacts:
     if path.suffix == '.aar':
         with zipfile.ZipFile(path) as aar:
             if 'classes.jar' in aar.namelist(): license_assets += embedded_notices(aar.read('classes.jar'), artifact['id'] + ':classes')
+    category = 'Main app & video add-on · Android libraries' if 'core' in artifact.get('flavors', []) else 'Optional video add-on · Android libraries'
     records.append(dict(id=artifact['id'], name=info['name'], version=artifact['id'].split(':')[-1],
-                        category='Optional video add-on · Android libraries', license='; '.join(name for name, _ in info['licenses']),
+                        category=category, license='; '.join(name for name, _ in info['licenses']),
                         source=info['source'], licenseUrls=[url for _, url in info['licenses'] if url],
                         noticeAssets=sorted(set(license_assets))))
 

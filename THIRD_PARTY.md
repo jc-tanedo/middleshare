@@ -1,6 +1,6 @@
 # Video runtime
 
-MiddleShare retains the repository's GPL-3.0 license. The optional **MiddleShare Video** APK includes these upstream components. They are excluded from the lightweight main APK:
+MiddleShare retains the repository's GPL-3.0 license. Both the main APK and **MiddleShare Video** use Material Components (`com.google.android.material:material:1.12.0`) and AndroidX UI libraries (Apache-2.0, shrunk with R8 and listed under *Main app & video add-on · Android libraries*). The optional **MiddleShare Video** APK exclusively includes these video runtime components, which are excluded from the lightweight main APK:
 
 - [youtubedl-android](https://github.com/yausername/youtubedl-android), Maven artifacts `io.github.junkfood02.youtubedl-android:library:0.18.1` and `ffmpeg:0.18.1` (GPL-3.0). They supply the Android Python 3.12, QuickJS, and FFmpeg runtimes and their transitive dependencies. Upstream source, build scripts, and component licenses are available in that repository.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), release **2026.12.06** (Unlicense for its original source; see upstream for bundled dependency notices).

@@ -28,9 +28,10 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                 return;
             }
         }
-        Object retained = getLastNonConfigurationInstance();
+        Object retained = getLastCustomNonConfigurationInstance();
         if (retained instanceof ConversionJob) {
             job = (ConversionJob) retained;
+            ui.setDestination(this, destination);
             ui.configureImageActions(this, v -> cancelShare());
             return;
         }
@@ -42,6 +43,7 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                     Toast.makeText(this, R.string.favorite_not_set, Toast.LENGTH_LONG).show();
                 }
                 destination = decision.destination;
+                ui.setDestination(this, destination);
                 job =
                         new ConversionJob(
                                 getApplicationContext(), decision.images, Settings.getFormat(this));
@@ -114,7 +116,7 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
     }
 
     @Override
-    public Object onRetainNonConfigurationInstance() {
+    public Object onRetainCustomNonConfigurationInstance() {
         return job;
     }
 

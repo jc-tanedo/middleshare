@@ -61,8 +61,8 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             quality = VideoQuality.parse(state.getString("quality"));
             selectedFormat = state.getInt("selected");
         }
-        if (getLastNonConfigurationInstance() instanceof Retained) {
-            Retained retained = (Retained) getLastNonConfigurationInstance();
+        if (getLastCustomNonConfigurationInstance() instanceof Retained) {
+            Retained retained = (Retained) getLastCustomNonConfigurationInstance();
             lookup = retained.lookup;
             quality = retained.quality;
             selectedFormat = retained.selected;
@@ -243,7 +243,7 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
     }
 
     @Override
-    public Object onRetainNonConfigurationInstance() {
+    public Object onRetainCustomNonConfigurationInstance() {
         return new Retained(lookup, quality, selectedPosition());
     }
 

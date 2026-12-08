@@ -3,7 +3,7 @@
 - **Images:** Share an image attachment → MiddleShare → your destination app. JPEG is the default (quality 92, white background for transparency); select PNG in settings to preserve transparency. Other supported image formats pass through byte-for-byte. Batches support up to 20 images.
 - **Video links:** Share one HTTP/HTTPS link as text → MiddleShare → wait for the download → choose the receiving app. Captions containing one link work. Image attachments take precedence over caption links. yt-dlp determines whether a link is supported; no separate double-fetch probe is needed.
 - **Appearance:** Uses the device theme by default, including automatic light/dark changes. Dark uses a Nord-inspired slate and frost palette; Light keeps the softer neutral palette. Choose **Light** or **Dark** to override it.
-- **Settings:** Image, Video, and Appearance cards group the defaults. **Site preferences** opens a list where you can add, edit, or remove host overrides. The shared button and selection styles use native Android views, with no added UI dependency.
+- **Settings:** Built with Material 3 (`Theme.Material3.DayNight.NoActionBar`), organizing settings into four grouped sections (**Sharing**, **Media defaults**, **Video add-on**, and **App & info**) with progressive disclosure for site overrides and help details. **Site preferences** opens a list where you can add, edit, or remove host overrides.
 - **Icon:** Original share-node M artwork, with a dotted split, adaptive launcher masks, and Android 13+ monochrome themed-icon support.
 - **Try an image:** The home screen can open the system document picker.
 

@@ -3,9 +3,15 @@ package dev.middleshare;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
-import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.os.Looper;
+import android.view.ViewGroup;
 import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AlertDialog;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -13,7 +19,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
-import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 
 import java.util.HashSet;
 
@@ -42,26 +48,29 @@ public class AboutActivityTest {
                 }
             assertTrue(index >= 0);
             list.performItemClick(null, index + list.getHeaderViewsCount(), index);
-            AlertDialog component = ShadowAlertDialog.getLatestAlertDialog();
+            AlertDialog component = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertNotNull(component);
             assertTrue(component.isShowing());
-            component.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-            shadowOf(android.os.Looper.getMainLooper()).idle();
-            AlertDialog license = ShadowAlertDialog.getLatestAlertDialog();
+            component.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog license = (AlertDialog) ShadowDialog.getLatestDialog();
             assertNotSame(component, license);
             assertTrue(license.isShowing());
-            assertTrue(shadowOf(license).getView() instanceof android.widget.ScrollView);
-            var licenseView = (android.widget.ScrollView) shadowOf(license).getView();
+            ViewGroup custom = license.findViewById(androidx.appcompat.R.id.custom);
+            assertNotNull(custom);
+            assertTrue(custom.getChildAt(0) instanceof ScrollView);
+            var licenseView = (ScrollView) custom.getChildAt(0);
             assertTrue(
-                    ((android.widget.TextView) licenseView.getChildAt(0))
+                    ((TextView) licenseView.getChildAt(0))
                             .getText()
                             .toString()
                             .contains("Apache License"));
             license.dismiss();
             list.performItemClick(null, index + list.getHeaderViewsCount(), index);
-            ShadowAlertDialog.getLatestAlertDialog()
-                    .getButton(AlertDialog.BUTTON_NEUTRAL)
+            ((AlertDialog) ShadowDialog.getLatestDialog())
+                    .getButton(DialogInterface.BUTTON_NEUTRAL)
                     .performClick();
-            shadowOf(android.os.Looper.getMainLooper()).idle();
+            shadowOf(Looper.getMainLooper()).idle();
             Intent source = shadowOf(controller.get()).getNextStartedActivity();
             assertEquals(Intent.ACTION_VIEW, source.getAction());
             assertEquals(entries.get(index).getString("source"), source.getDataString());

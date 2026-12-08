@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
-import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -55,7 +55,7 @@ public class FavoriteShareTest {
         try {
             controller.get().findViewById(R.id.favorite_choose).performClick();
             android.widget.GridView grid =
-                    ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.favorite_grid);
+                    ShadowDialog.getLatestDialog().findViewById(R.id.favorite_grid);
             assertNotNull(grid);
             assertNotNull(
                     ((android.widget.ImageView)
@@ -115,7 +115,7 @@ public class FavoriteShareTest {
         try {
             controller.get().findViewById(R.id.favorite_choose).performClick();
             android.widget.GridView grid =
-                    ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.favorite_grid);
+                    ShadowDialog.getLatestDialog().findViewById(R.id.favorite_grid);
             for (int i = 0; i < grid.getCount(); i++) {
                 ShareDestinations.DestinationEntry entry =
                         (ShareDestinations.DestinationEntry) grid.getAdapter().getItem(i);

@@ -6,6 +6,8 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -59,6 +61,7 @@ public final class VideoTransfersActivity extends ThemedActivity
     private final class TransferRow {
         private final LinearLayout card;
         private final TextView status;
+        private final LinearProgressIndicator progressBar;
         private final Button open;
         boolean visible = true;
 
@@ -69,6 +72,11 @@ public final class VideoTransfersActivity extends ThemedActivity
             card = Ui.card(VideoTransfersActivity.this, page);
             status = Ui.text(VideoTransfersActivity.this, snapshot.statusText, 18, Ui.INK, true);
             card.addView(status);
+            Ui.gap(VideoTransfersActivity.this, card, 10);
+            progressBar = Ui.progressIndicator(VideoTransfersActivity.this);
+            progressBar.setId(R.id.transfer_progress_bar);
+            card.addView(progressBar, new LinearLayout.LayoutParams(-1, -2));
+            Ui.gap(VideoTransfersActivity.this, card, 12);
             open = Ui.button(VideoTransfersActivity.this, R.string.view_downloads, true);
             open.setId(R.id.transfer_open);
             open.setOnClickListener(
@@ -98,6 +106,17 @@ public final class VideoTransfersActivity extends ThemedActivity
         void render(TransferSnapshot snapshot) {
             visible = !snapshot.removed();
             status.setText(snapshot.statusText);
+            if (snapshot.completed()) {
+                progressBar.setVisibility(View.GONE);
+            } else {
+                progressBar.setVisibility(View.VISIBLE);
+                if (snapshot.progressPercent > 0) {
+                    if (progressBar.isIndeterminate()) progressBar.setIndeterminate(false);
+                    progressBar.setProgressCompat(Math.min(100, snapshot.progressPercent), false);
+                } else if (!progressBar.isIndeterminate()) {
+                    progressBar.setIndeterminate(true);
+                }
+            }
             open.setText(snapshot.ready() ? R.string.transfer_send : R.string.view_downloads);
             card.setVisibility(visible ? View.VISIBLE : View.GONE);
         }

@@ -1,13 +1,14 @@
 package dev.middleshare;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.text.TextUtils;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
+
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 /** Shared waiting, action, and error sheet layout for ShareActivity and VideoDownloadActivity. */
 final class ShareSheetUi {
@@ -15,6 +16,8 @@ final class ShareSheetUi {
     final TextView progress;
     final TextView status;
     final TextView details;
+    final TextView destinationPill;
+    final LinearProgressIndicator progressBar;
     private boolean showingError;
 
     ShareSheetUi(Activity activity) {
@@ -23,11 +26,17 @@ final class ShareSheetUi {
         page.setMinimumHeight(Ui.dp(activity, 260));
         Ui.handle(activity, page);
         page.addView(Ui.text(activity, "MiddleShare", 14, Ui.ACCENT, true));
-        Ui.gap(activity, page, 16);
+        destinationPill = Ui.pill(activity, "", true);
+        destinationPill.setId(R.id.share_destination_pill);
+        destinationPill.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(-2, -2);
+        pillParams.topMargin = Ui.dp(activity, 8);
+        page.addView(destinationPill, pillParams);
+        Ui.gap(activity, page, 12);
         progress = Ui.text(activity, "Preparing your share…", 26, Ui.INK, true);
         progress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(progress);
-        Ui.gap(activity, page, 20);
+        Ui.gap(activity, page, 16);
         status = Ui.text(activity, "", 16, Ui.MUTED, false);
         status.setId(R.id.share_status);
         status.setMinLines(2);
@@ -36,13 +45,10 @@ final class ShareSheetUi {
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(status);
         Ui.gap(activity, page, 16);
-        ProgressBar spinner =
-                new ProgressBar(activity, null, android.R.attr.progressBarStyleLarge);
-        spinner.setIndeterminate(true);
-        spinner.setContentDescription(activity.getString(R.string.preparing_share_file));
-        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(-2, -2);
-        spinnerParams.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(spinner, spinnerParams);
+        progressBar = Ui.progressIndicator(activity);
+        progressBar.setId(R.id.share_progress_bar);
+        progressBar.setContentDescription(activity.getString(R.string.preparing_share_file));
+        page.addView(progressBar, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(activity, page, 20);
         details =
                 Ui.text(
@@ -52,6 +58,26 @@ final class ShareSheetUi {
                         Ui.MUTED,
                         false);
         page.addView(details);
+    }
+
+    void setDestination(Activity activity, ComponentName destination) {
+        if (destination == null) {
+            destinationPill.setVisibility(View.GONE);
+            return;
+        }
+        destinationPill.setText(
+                activity.getString(R.string.sending_to, Ui.destinationLabel(activity, destination)));
+        destinationPill.setVisibility(View.VISIBLE);
+    }
+
+    void setProgress(int percent, boolean determinate) {
+        if (determinate) {
+            int clamped = Math.max(0, Math.min(100, percent));
+            if (progressBar.isIndeterminate()) progressBar.setIndeterminate(false);
+            progressBar.setProgressCompat(clamped, false);
+        } else if (!progressBar.isIndeterminate()) {
+            progressBar.setIndeterminate(true);
+        }
     }
 
     void configureImageActions(Activity activity, View.OnClickListener onCancel) {

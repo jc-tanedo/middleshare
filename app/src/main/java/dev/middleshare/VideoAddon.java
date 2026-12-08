@@ -1,7 +1,6 @@
 package dev.middleshare;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
@@ -74,7 +73,7 @@ final class VideoAddon {
     }
 
     static void prompt(Activity activity, Runnable retry) {
-        new AlertDialog.Builder(activity)
+        Ui.dialog(activity)
                 .setTitle("Add video downloads")
                 .setMessage(
                         BuildConfig.DEBUG
