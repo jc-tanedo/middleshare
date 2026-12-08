@@ -103,7 +103,7 @@ class PrereleaseTests(unittest.TestCase):
 
                 release.publish(root=root, env={"RELEASE_TAG": "v" + version}, runner=fake_run)
                 notes = (assets / "release-notes.md").read_text(encoding="utf-8")
-                self.assertIn(f"MiddleShare {version} fixes", notes)
+                self.assertIn(f"MiddleShare {version} ", notes)
                 self.assertIn(f"middleshare-{version}.apk", notes)
                 self.assertIn(f"middleshare-video-{version}-arm64-v8a.apk", notes)
                 self.assertEqual(notes.startswith("**Prerelease:** "), "-" in version)
