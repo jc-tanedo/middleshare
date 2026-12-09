@@ -198,6 +198,13 @@ public class BackgroundVideoTest {
             assertEquals(VideoDownloadActivity.class.getName(), open.getComponent().getClassName());
             assertEquals(VideoDownloadActivity.SEND_READY, open.getAction());
             assertNull(open.getParcelableExtra(Intent.EXTRA_STREAM));
+            assertTrue(ready.actions.length >= 3);
+            Intent saveAction = shadowOf(ready.actions[1].actionIntent).getSavedIntent();
+            assertEquals(
+                    VideoDownloadActivity.class.getName(),
+                    saveAction.getComponent().getClassName());
+            assertEquals(VideoDownloadActivity.SAVE_READY, saveAction.getAction());
+            assertEquals(snapshot.id, saveAction.getStringExtra(VideoDownloadActivity.TRANSFER));
             var send = Robolectric.buildActivity(VideoDownloadActivity.class, open).setup();
             try {
                 Intent outgoing = shadowOf(send.get()).getNextStartedActivity();

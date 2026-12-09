@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Toast;
 
 /** Thin Share Entry shell for public image/link shares and core-to-addon handoff. */
@@ -13,6 +14,7 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
     private ShareSheetUi ui;
     private ConversionJob job;
     private ComponentName destination;
+    private String pendingVideoLink;
     private boolean resumed;
     private boolean sharing;
 
@@ -46,10 +48,13 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                 ui.setDestination(this, destination);
                 job =
                         new ConversionJob(
-                                getApplicationContext(), decision.images, Settings.getFormat(this));
+                                getApplicationContext(),
+                                decision.images,
+                                ImageProcessor.Options.fromSettings(this));
                 ui.configureImageActions(this, v -> cancelShare());
                 break;
             case ADDON_HANDOFF:
+                pendingVideoLink = decision.videoLink;
                 try {
                     startActivity(decision.intent);
                     finish();
@@ -59,6 +64,7 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                 }
                 break;
             case ADDON_INSTALL_REQUIRED:
+                pendingVideoLink = decision.videoLink;
                 showAddonPrompt();
                 break;
             case QUALITY_CONFIRMATION:
@@ -77,13 +83,23 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
     }
 
     private void showAddonPrompt() {
-        ui.showAddonPrompt(this, v -> retryAddonHandoff());
+        View.OnClickListener onClean =
+                pendingVideoLink == null ? null : v -> shareCleanLink(pendingVideoLink);
+        ui.showAddonPrompt(this, v -> retryAddonHandoff(), onClean);
         VideoAddon.prompt(this, this::retryAddonHandoff);
+    }
+
+    private void shareCleanLink(String link) {
+        if (!OutgoingShareDispatcher.dispatchText(this, LinkCleaner.clean(link), 0)) {
+            Toast.makeText(this, R.string.no_share_app, Toast.LENGTH_LONG).show();
+        }
+        finish();
     }
 
     private void retryAddonHandoff() {
         ShareRouter.Decision decision =
                 ShareRouter.route(this, entry(), getIntent(), BuildConfig.VIDEO_TOOLS);
+        if (decision.videoLink != null) pendingVideoLink = decision.videoLink;
         if (decision.kind == ShareRouter.Decision.Kind.ADDON_HANDOFF) {
             try {
                 startActivity(decision.intent);

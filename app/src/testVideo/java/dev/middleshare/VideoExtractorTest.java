@@ -67,7 +67,14 @@ public class VideoExtractorTest {
                 assertTrue(request.hasOption("--ignore-config"));
                 assertTrue(request.hasOption("--no-playlist"));
                 assertEquals("1", request.getOption("--playlist-items"));
-                assertEquals("mp4/mkv", request.getOption("--merge-output-format"));
+                if (quality.isAudioOnly()) {
+                    assertTrue(request.hasOption("-x"));
+                    assertEquals("m4a", request.getOption("--audio-format"));
+                    assertEquals("0", request.getOption("--audio-quality"));
+                    assertFalse(request.hasOption("--merge-output-format"));
+                } else {
+                    assertEquals("mp4/mkv", request.getOption("--merge-output-format"));
+                }
                 assertFalse(request.hasOption("--recode-video"));
                 assertFalse(request.hasOption("--no-check-certificates"));
             }
@@ -131,6 +138,37 @@ public class VideoExtractorTest {
         assertEquals(List.of(42, 100), percents);
         assertEquals("video/mp4", out.mime);
         assertTrue(out.file.isFile());
+
+        SharedFile audio =
+                extractor(
+                                new VideoExtractor.Runtime() {
+                                    public void init() {}
+
+                                    public void download(
+                                            VideoExtractor.DownloadSpec spec,
+                                            String processId,
+                                            VideoExtractor.ProgressListener progress)
+                                            throws Exception {
+                                        Files.write(
+                                                new File(spec.workDir, "video.m4a").toPath(),
+                                                new byte[] {9, 8, 7, 6});
+                                    }
+
+                                    public String inspectFormats(String url, String processId) {
+                                        throw new AssertionError();
+                                    }
+
+                                    public void cancel(String processId) {}
+                                })
+                        .download(
+                                "https://example.com/music",
+                                VideoQuality.AUDIO,
+                                null,
+                                false,
+                                (stage, percent) -> {});
+        assertEquals("audio/mp4", audio.mime);
+        assertTrue(audio.file.getName().endsWith(".m4a"));
+        assertTrue(audio.file.isFile());
     }
 
     @Test

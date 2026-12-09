@@ -77,4 +77,33 @@ public class SettingsTest {
                 .commit();
         assertTrue(Settings.wasNotificationPrompted(context));
     }
+
+    @Test
+    public void imageQualityAndMetadataStripPreferencesPersistWithSafeDefaults() {
+        assertEquals(Settings.ImageQuality.HIGH, Settings.getImageQuality(context));
+        assertEquals(92, Settings.ImageQuality.HIGH.jpegQuality);
+        assertEquals(0, Settings.ImageQuality.HIGH.maxDimension);
+
+        Settings.setImageQuality(context, Settings.ImageQuality.BALANCED);
+        assertEquals(Settings.ImageQuality.BALANCED, Settings.getImageQuality(context));
+        assertEquals(82, Settings.ImageQuality.BALANCED.jpegQuality);
+        assertEquals(2048, Settings.ImageQuality.BALANCED.maxDimension);
+
+        Settings.setImageQuality(context, Settings.ImageQuality.COMPACT);
+        assertEquals(Settings.ImageQuality.COMPACT, Settings.getImageQuality(context));
+        assertEquals(72, Settings.ImageQuality.COMPACT.jpegQuality);
+        assertEquals(1280, Settings.ImageQuality.COMPACT.maxDimension);
+
+        context.getSharedPreferences("conversion", Context.MODE_PRIVATE)
+                .edit()
+                .putString("image_quality", "UNKNOWN")
+                .commit();
+        assertEquals(Settings.ImageQuality.HIGH, Settings.getImageQuality(context));
+
+        assertFalse(Settings.isStripMetadata(context));
+        Settings.setStripMetadata(context, true);
+        assertTrue(Settings.isStripMetadata(context));
+        Settings.setStripMetadata(context, false);
+        assertFalse(Settings.isStripMetadata(context));
+    }
 }

@@ -17,10 +17,46 @@ import java.io.InterruptedIOException;
 
 final class ImageProcessor {
     static final long MAX_INPUT_BYTES = 64L * 1024 * 1024;
+    static final long MAX_SOURCE_PIXELS = 256_000_000L;
     static final long CACHE_LIFETIME_MS = MediaCache.CACHE_LIFETIME_MS;
+
+    private static final java.util.Set<String> HEIF_AVIF_BRANDS =
+            java.util.Set.of(
+                    "heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis", "hevm",
+                    "hevs", "avif", "avis");
+
+    static final class Options {
+        final Settings.Format format;
+        final Settings.ImageQuality quality;
+        final boolean stripMetadata;
+
+        Options(
+                Settings.Format format,
+                Settings.ImageQuality quality,
+                boolean stripMetadata) {
+            this.format = format;
+            this.quality = quality;
+            this.stripMetadata = stripMetadata;
+        }
+
+        static Options defaults(Settings.Format format) {
+            return new Options(format, Settings.ImageQuality.HIGH, false);
+        }
+
+        static Options fromSettings(Context context) {
+            return new Options(
+                    Settings.getFormat(context),
+                    Settings.getImageQuality(context),
+                    Settings.isStripMetadata(context));
+        }
+    }
 
     static SharedFile process(Context context, Uri source, Settings.Format format)
             throws IOException {
+        return process(context, source, Options.defaults(format));
+    }
+
+    static SharedFile process(Context context, Uri source, Options options) throws IOException {
         if (source == null || !"content".equals(source.getScheme())) {
             throw new IOException(
                     "Share an image file from another app. Image links are not supported yet.");
@@ -51,15 +87,34 @@ final class ImageProcessor {
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outMimeType == null) {
                 throw new IOException("This file is not a supported image, or it is damaged.");
             }
-            boolean webp = isWebp(input);
-            String mime = webp ? format.mime : bounds.outMimeType;
-            String extension = webp ? format.extension : MediaCache.extensionForImageMime(mime);
+            boolean convertible = isWebp(input) || isHeifOrAvif(input);
+            boolean isGif = "image/gif".equals(bounds.outMimeType);
+            boolean isJpeg = "image/jpeg".equals(bounds.outMimeType);
+            boolean exceedsMaxDim =
+                    options.quality.maxDimension > 0
+                            && Math.max(bounds.outWidth, bounds.outHeight)
+                                    > options.quality.maxDimension;
+            boolean reencode =
+                    convertible
+                            || (!isGif
+                                    && (options.stripMetadata
+                                            || exceedsMaxDim
+                                            || (isJpeg
+                                                    && options.quality
+                                                            != Settings.ImageQuality.HIGH)));
+
             SharedFile staged;
-            if (webp) {
-                output = MediaCache.newOutputFile(context, extension);
-                convert(input, output, format);
-                staged = new SharedFile(context, output, mime);
+            if (reencode) {
+                Settings.Format targetFormat =
+                        convertible
+                                ? options.format
+                                : (isJpeg ? Settings.Format.JPEG : Settings.Format.PNG);
+                output = MediaCache.newOutputFile(context, targetFormat.extension);
+                convert(input, output, targetFormat, options.quality);
+                staged = new SharedFile(context, output, targetFormat.mime);
             } else {
+                String mime = bounds.outMimeType;
+                String extension = MediaCache.extensionForImageMime(mime);
                 staged = MediaCache.stageFile(context, input, extension, mime);
                 output = staged.file;
             }
@@ -87,7 +142,78 @@ final class ImageProcessor {
                 && header[11] == 'P';
     }
 
-    private static void convert(File input, File output, Settings.Format format)
+    static boolean isHeifOrAvif(File input) throws IOException {
+        byte[] header = new byte[64];
+        int read = 0;
+        try (FileInputStream stream = new FileInputStream(input)) {
+            int count;
+            while (read < header.length
+                    && (count = stream.read(header, read, header.length - read)) != -1) {
+                read += count;
+            }
+        }
+        if (read < 12
+                || header[4] != 'f'
+                || header[5] != 't'
+                || header[6] != 'y'
+                || header[7] != 'p') {
+            return false;
+        }
+        long boxSize =
+                ((header[0] & 0xFFL) << 24)
+                        | ((header[1] & 0xFFL) << 16)
+                        | ((header[2] & 0xFFL) << 8)
+                        | (header[3] & 0xFFL);
+        if (boxSize > 0 && boxSize < 12) return false;
+        int limit = boxSize == 0 ? read : (int) Math.min(read, boxSize);
+        if (isHeifOrAvifBrand(header, 8)) return true;
+        for (int offset = 16; offset + 4 <= limit; offset += 4) {
+            if (isHeifOrAvifBrand(header, offset)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isHeifOrAvifBrand(byte[] header, int offset) {
+        if (offset + 4 > header.length) return false;
+        String brand =
+                new String(
+                        header, offset, 4, java.nio.charset.StandardCharsets.US_ASCII);
+        return HEIF_AVIF_BRANDS.contains(brand);
+    }
+
+    static int[] computeTargetSize(int width, int height, long maxPixels, int maxDimension)
+            throws IOException {
+        if (width <= 0 || height <= 0) {
+            throw new IOException("This file is not a supported image, or it is damaged.");
+        }
+        long pixels = (long) width * height;
+        if (pixels > MAX_SOURCE_PIXELS) {
+            throw new IOException(
+                    "This image is too large to convert safely. Try a smaller image or free some"
+                            + " memory.");
+        }
+        int targetW = width;
+        int targetH = height;
+        if (maxDimension > 0 && Math.max(width, height) > maxDimension) {
+            if (width >= height) {
+                targetW = maxDimension;
+                targetH = Math.max(1, (int) Math.round((double) height * maxDimension / width));
+            } else {
+                targetH = maxDimension;
+                targetW = Math.max(1, (int) Math.round((double) width * maxDimension / height));
+            }
+        }
+        long targetPixels = (long) targetW * targetH;
+        if (targetPixels > maxPixels) {
+            double scale = Math.sqrt((double) maxPixels / targetPixels);
+            targetW = Math.max(1, (int) Math.floor(targetW * scale));
+            targetH = Math.max(1, (int) Math.floor(targetH * scale));
+        }
+        return new int[] {targetW, targetH};
+    }
+
+    private static void convert(
+            File input, File output, Settings.Format format, Settings.ImageQuality quality)
             throws IOException {
         Bitmap decoded = null;
         Bitmap flattened = null;
@@ -101,10 +227,21 @@ final class ImageProcessor {
                                 long budget =
                                         Math.min(
                                                 16_000_000L, Runtime.getRuntime().maxMemory() / 16);
-                                long pixels =
-                                        (long) info.getSize().getWidth()
-                                                * info.getSize().getHeight();
-                                if (pixels > budget) throw new ImageTooLargeException();
+                                int srcWidth = info.getSize().getWidth();
+                                int srcHeight = info.getSize().getHeight();
+                                try {
+                                    int[] target =
+                                            computeTargetSize(
+                                                    srcWidth,
+                                                    srcHeight,
+                                                    budget,
+                                                    quality.maxDimension);
+                                    if (target[0] != srcWidth || target[1] != srcHeight) {
+                                        decoder.setTargetSize(target[0], target[1]);
+                                    }
+                                } catch (IOException tooLarge) {
+                                    throw new ImageTooLargeException();
+                                }
                                 decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                                 decoder.setTargetColorSpace(
                                         android.graphics.ColorSpace.get(
@@ -126,7 +263,7 @@ final class ImageProcessor {
                         format == Settings.Format.JPEG
                                 ? Bitmap.CompressFormat.JPEG
                                 : Bitmap.CompressFormat.PNG;
-                if (!result.compress(codec, Settings.JPEG_QUALITY, stream))
+                if (!result.compress(codec, quality.jpegQuality, stream))
                     throw new IOException("Image encoding failed.");
             }
         } catch (ImageTooLargeException | OutOfMemoryError e) {

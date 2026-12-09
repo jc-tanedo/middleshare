@@ -31,6 +31,10 @@ final class ConversionJob {
     private final int total;
 
     ConversionJob(Context context, List<Uri> inputs, Settings.Format format) {
+        this(context, inputs, ImageProcessor.Options.defaults(format));
+    }
+
+    ConversionJob(Context context, List<Uri> inputs, ImageProcessor.Options options) {
         Context app = context.getApplicationContext();
         total = inputs.size();
         executor.execute(
@@ -49,7 +53,7 @@ final class ConversionJob {
                                         for (Listener observer : new ArrayList<>(listeners))
                                             observer.onProgress(current, total);
                                     });
-                            results.add(ImageProcessor.process(app, inputs.get(i), format));
+                            results.add(ImageProcessor.process(app, inputs.get(i), options));
                         }
                     } catch (SecurityException e) {
                         failure =
@@ -57,8 +61,8 @@ final class ConversionJob {
                                         + " again.";
                     } catch (android.graphics.ImageDecoder.DecodeException e) {
                         failure =
-                                "This WebP image could not be decoded. It may be damaged or"
-                                        + " incomplete.";
+                                "This image could not be decoded. It may be unsupported on this"
+                                        + " Android version or damaged.";
                     } catch (IOException e) {
                         failure =
                                 e.getMessage() == null

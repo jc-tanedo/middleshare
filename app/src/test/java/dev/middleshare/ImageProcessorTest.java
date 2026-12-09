@@ -19,10 +19,13 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.UUID;
 
@@ -188,7 +191,7 @@ public class ImageProcessorTest {
     }
 
     @Test
-    public void oversizedDecodedImageIsRejectedWithoutResizing() throws Exception {
+    public void oversizedDecodedImageIsGracefullyDownscaledWithinBudget() throws Exception {
         File source = new File(ShareProvider.directory(context), UUID.randomUUID() + ".webp");
         Bitmap bitmap = Bitmap.createBitmap(5000, 4000, Bitmap.Config.ARGB_8888);
         try (FileOutputStream stream = new FileOutputStream(source)) {
@@ -196,15 +199,175 @@ public class ImageProcessorTest {
         } finally {
             bitmap.recycle();
         }
-        IOException error =
+        SharedFile output =
+                ImageProcessor.process(
+                        context, ShareProvider.uriFor(context, source), Settings.Format.JPEG);
+        assertEquals("image/jpeg", output.mime);
+        Bitmap decoded = BitmapFactory.decodeFile(output.file.getPath());
+        assertNotNull(decoded);
+        try {
+            long pixels = (long) decoded.getWidth() * decoded.getHeight();
+            assertTrue(decoded.getWidth() > 0 && decoded.getHeight() > 0);
+            assertTrue("Expected downscaled pixels <= 16M, got " + pixels, pixels <= 16_000_000L);
+            double ratio = (double) decoded.getWidth() / decoded.getHeight();
+            assertEquals(5000.0 / 4000.0, ratio, 0.01);
+        } finally {
+            decoded.recycle();
+        }
+    }
+
+    @Test
+    public void heifAndAvifHeaderDetectionIdentifiesModernFormatsAndIgnoresMp4AndLegacy()
+            throws Exception {
+        for (String brand : new String[] {"heic", "heix", "mif1", "msf1", "avif", "avis"}) {
+            File major = new File(ShareProvider.directory(context), UUID.randomUUID() + ".bin");
+            Files.write(major.toPath(), ftypBox(brand));
+            assertTrue("Expected major brand " + brand, ImageProcessor.isHeifOrAvif(major));
+
+            File compat = new File(ShareProvider.directory(context), UUID.randomUUID() + ".bin");
+            Files.write(compat.toPath(), ftypBox("mif2", "iso8", brand));
+            assertTrue("Expected compatible brand " + brand, ImageProcessor.isHeifOrAvif(compat));
+        }
+
+        File mp4 = new File(ShareProvider.directory(context), UUID.randomUUID() + ".mp4");
+        Files.write(mp4.toPath(), ftypBox("isom", "mp42"));
+        assertFalse(ImageProcessor.isHeifOrAvif(mp4));
+
+        File png = image(Bitmap.CompressFormat.PNG, ".png");
+        assertFalse(ImageProcessor.isHeifOrAvif(png));
+
+        File jpg = image(Bitmap.CompressFormat.JPEG, ".jpg");
+        assertFalse(ImageProcessor.isHeifOrAvif(jpg));
+
+        File webp = image(Bitmap.CompressFormat.WEBP_LOSSLESS, ".webp");
+        assertFalse(ImageProcessor.isHeifOrAvif(webp));
+
+        File tiny = new File(ShareProvider.directory(context), UUID.randomUUID() + ".bin");
+        Files.write(tiny.toPath(), new byte[] {0, 0, 0, 8, 'f', 't', 'y', 'p', 'h', 'e', 'i'});
+        assertFalse(ImageProcessor.isHeifOrAvif(tiny));
+    }
+
+    @Test
+    public void computeTargetSizeDownscalesToPixelBudgetAndMaxDimensionAndRejectsBombs()
+            throws Exception {
+        int[] budgetScaled = ImageProcessor.computeTargetSize(5000, 4000, 16_000_000L, 0);
+        assertTrue(budgetScaled[0] > 0 && budgetScaled[1] > 0);
+        assertTrue((long) budgetScaled[0] * budgetScaled[1] <= 16_000_000L);
+        assertEquals(5000.0 / 4000.0, (double) budgetScaled[0] / budgetScaled[1], 0.01);
+
+        int[] dimScaled = ImageProcessor.computeTargetSize(3000, 1500, 16_000_000L, 1280);
+        assertArrayEquals(new int[] {1280, 640}, dimScaled);
+
+        int[] unchanged = ImageProcessor.computeTargetSize(800, 600, 16_000_000L, 2048);
+        assertArrayEquals(new int[] {800, 600}, unchanged);
+
+        IOException err =
                 assertThrows(
                         IOException.class,
-                        () ->
-                                ImageProcessor.process(
-                                        context,
-                                        ShareProvider.uriFor(context, source),
-                                        Settings.Format.JPEG));
-        assertTrue(error.getMessage().contains("too large"));
+                        () -> ImageProcessor.computeTargetSize(20_000, 20_000, 16_000_000L, 0));
+        assertTrue(err.getMessage().contains("too large"));
+    }
+
+    @Test
+    public void stripMetadataRemovesExifFromJpegWhilePreservingWhenDisabled() throws Exception {
+        File plain = image(Bitmap.CompressFormat.JPEG, ".jpg");
+        byte[] rawJpeg = Files.readAllBytes(plain.toPath());
+        assertEquals((byte) 0xFF, rawJpeg[0]);
+        assertEquals((byte) 0xD8, rawJpeg[1]);
+
+        byte[] payload = "Exif\0\0GPS_TEST_SECRET".getBytes(StandardCharsets.US_ASCII);
+        int segmentLen = payload.length + 2;
+        ByteArrayOutputStream spliced = new ByteArrayOutputStream();
+        spliced.write(rawJpeg, 0, 2);
+        spliced.write(0xFF);
+        spliced.write(0xE1);
+        spliced.write((segmentLen >> 8) & 0xFF);
+        spliced.write(segmentLen & 0xFF);
+        spliced.write(payload);
+        spliced.write(rawJpeg, 2, rawJpeg.length - 2);
+        byte[] withExifBytes = spliced.toByteArray();
+
+        File withExif = new File(ShareProvider.directory(context), UUID.randomUUID() + ".jpg");
+        Files.write(withExif.toPath(), withExifBytes);
+
+        SharedFile kept =
+                ImageProcessor.process(
+                        context,
+                        ShareProvider.uriFor(context, withExif),
+                        new ImageProcessor.Options(
+                                Settings.Format.JPEG, Settings.ImageQuality.HIGH, false));
+        byte[] keptBytes = Files.readAllBytes(kept.file.toPath());
+        assertArrayEquals(withExifBytes, keptBytes);
+        assertTrue(new String(keptBytes, StandardCharsets.US_ASCII).contains("GPS_TEST_SECRET"));
+
+        SharedFile stripped =
+                ImageProcessor.process(
+                        context,
+                        ShareProvider.uriFor(context, withExif),
+                        new ImageProcessor.Options(
+                                Settings.Format.JPEG, Settings.ImageQuality.HIGH, true));
+        assertEquals("image/jpeg", stripped.mime);
+        byte[] strippedBytes = Files.readAllBytes(stripped.file.toPath());
+        assertFalse(
+                new String(strippedBytes, StandardCharsets.US_ASCII).contains("GPS_TEST_SECRET"));
+        Bitmap decoded = BitmapFactory.decodeFile(stripped.file.getPath());
+        assertNotNull(decoded);
+        decoded.recycle();
+    }
+
+    @Test
+    public void stripMetadataOnPngKeepsPngAndAlpha() throws Exception {
+        File source = image(Bitmap.CompressFormat.PNG, ".png");
+        SharedFile output =
+                ImageProcessor.process(
+                        context,
+                        ShareProvider.uriFor(context, source),
+                        new ImageProcessor.Options(
+                                Settings.Format.JPEG, Settings.ImageQuality.HIGH, true));
+        assertEquals("image/png", output.mime);
+        Bitmap decoded = BitmapFactory.decodeFile(output.file.getPath());
+        assertNotNull(decoded);
+        assertEquals(0, Color.alpha(decoded.getPixel(1, 1)));
+        assertEquals(Color.RED, decoded.getPixel(20, 20));
+        decoded.recycle();
+    }
+
+    @Test
+    public void compactQualityResizesAndCompressesLargeJpeg() throws Exception {
+        File source = new File(ShareProvider.directory(context), UUID.randomUUID() + ".jpg");
+        Bitmap large = Bitmap.createBitmap(2000, 1000, Bitmap.Config.ARGB_8888);
+        large.eraseColor(Color.BLUE);
+        try (FileOutputStream out = new FileOutputStream(source)) {
+            assertTrue(large.compress(Bitmap.CompressFormat.JPEG, 95, out));
+        } finally {
+            large.recycle();
+        }
+        SharedFile output =
+                ImageProcessor.process(
+                        context,
+                        ShareProvider.uriFor(context, source),
+                        new ImageProcessor.Options(
+                                Settings.Format.JPEG, Settings.ImageQuality.COMPACT, false));
+        assertEquals("image/jpeg", output.mime);
+        Bitmap decoded = BitmapFactory.decodeFile(output.file.getPath());
+        assertNotNull(decoded);
+        assertTrue(Math.max(decoded.getWidth(), decoded.getHeight()) <= 1280);
+        assertEquals(1280, decoded.getWidth());
+        assertEquals(640, decoded.getHeight());
+        decoded.recycle();
+    }
+
+    private static byte[] ftypBox(String majorBrand, String... compatBrands) {
+        int size = 16 + compatBrands.length * 4;
+        ByteBuffer buf = ByteBuffer.allocate(size);
+        buf.putInt(size);
+        buf.put("ftyp".getBytes(StandardCharsets.US_ASCII));
+        buf.put(majorBrand.getBytes(StandardCharsets.US_ASCII));
+        buf.putInt(0);
+        for (String compat : compatBrands) {
+            buf.put(compat.getBytes(StandardCharsets.US_ASCII));
+        }
+        return buf.array();
     }
 
     @Test

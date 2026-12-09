@@ -1,21 +1,39 @@
 package dev.middleshare;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.button.MaterialButtonToggleGroup;
 
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public final class MainActivity extends ThemedActivity {
     private static final int REQUEST_IMAGE = 10;
+    private static final int REQUEST_SAVE_IMAGE = 11;
+    private static final int REQUEST_CREATE_IMAGE_DOCUMENT = 12;
 
     private TextView siteOverridesRow;
     private Runnable refreshAddon;
+    private ExecutorService saveExecutor;
+    private SharedFile pendingSaveImage;
 
     @Override
     public void onCreate(Bundle savedState) {
@@ -67,17 +85,104 @@ public final class MainActivity extends ThemedActivity {
         FavoritePreferences.addToSection(this, sharing);
         Ui.divider(this, sharing);
         Button pick = Ui.button(this, R.string.try_image, true);
-        pick.setOnClickListener(v -> launchImagePicker());
+        pick.setOnClickListener(v -> launchImagePicker(REQUEST_IMAGE));
         sharing.addView(pick, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(this, sharing, 8);
+        Button saveImage = Ui.button(this, R.string.save_image, false);
+        saveImage.setId(R.id.save_image);
+        saveImage.setOnClickListener(v -> launchImagePicker(REQUEST_SAVE_IMAGE));
+        sharing.addView(saveImage, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(this, sharing, 8);
+        Button pasteLink = Ui.button(this, R.string.paste_link, false);
+        pasteLink.setId(R.id.paste_link);
+        pasteLink.setOnClickListener(v -> showPasteLinkDialog());
+        sharing.addView(pasteLink, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private void launchImagePicker() {
+    private void showPasteLinkDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), Ui.dp(this, 8));
+
+        EditText input = new EditText(this);
+        input.setId(R.id.paste_link_input);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint(R.string.paste_link_hint);
+        input.setTextColor(getColor(R.color.ink));
+        input.setHintTextColor(getColor(R.color.muted));
+        Ui.field(this, input);
+
+        String prefilled = clipboardVideoLink();
+        if (prefilled != null) input.setText(prefilled);
+        form.addView(input);
+
+        AlertDialog dialog =
+                Ui.dialog(this)
+                        .setTitle(R.string.paste_link_title)
+                        .setView(form)
+                        .setPositiveButton(R.string.continue_action, null)
+                        .setNeutralButton(R.string.share_clean_link, null)
+                        .setNegativeButton(R.string.cancel, null)
+                        .create();
+        dialog.setOnShowListener(
+                d -> {
+                    dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+                            .setOnClickListener(
+                                    v -> {
+                                        try {
+                                            String parsed =
+                                                    ShareRouter.parseVideoLink(input.getText());
+                                            dialog.dismiss();
+                                            startActivity(
+                                                    new Intent(this, ShareActivity.class)
+                                                            .setAction(Intent.ACTION_SEND)
+                                                            .setType("text/plain")
+                                                            .putExtra(Intent.EXTRA_TEXT, parsed));
+                                        } catch (IOException error) {
+                                            input.setError(error.getMessage());
+                                        }
+                                    });
+                    dialog.getButton(DialogInterface.BUTTON_NEUTRAL)
+                            .setOnClickListener(
+                                    v -> {
+                                        try {
+                                            String parsed =
+                                                    ShareRouter.parseVideoLink(input.getText());
+                                            dialog.dismiss();
+                                            String cleaned = LinkCleaner.clean(parsed);
+                                            if (!OutgoingShareDispatcher.dispatchText(
+                                                    this, cleaned, 0)) {
+                                                Toast.makeText(
+                                                                this,
+                                                                R.string.no_share_app,
+                                                                Toast.LENGTH_LONG)
+                                                        .show();
+                                            }
+                                        } catch (IOException error) {
+                                            input.setError(error.getMessage());
+                                        }
+                                    });
+                });
+        dialog.show();
+    }
+
+    private String clipboardVideoLink() {
+        ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
+        ClipData clip = clipboard.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return null;
+        CharSequence text = clip.getItemAt(0).coerceToText(this);
+        return ShareRouter.extractVideoLinkOrNull(text);
+    }
+
+    private void launchImagePicker(int requestCode) {
         Intent intent =
                 new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .setType("image/*")
                         .addCategory(Intent.CATEGORY_OPENABLE);
         try {
-            startActivityForResult(intent, REQUEST_IMAGE);
+            startActivityForResult(intent, requestCode);
         } catch (android.content.ActivityNotFoundException e) {
             Ui.dialog(this)
                     .setMessage(R.string.image_picker_unavailable)
@@ -126,6 +231,29 @@ public final class MainActivity extends ThemedActivity {
 
         Ui.divider(this, media);
 
+        TextView[] imageQualitySubtitle = new TextView[1];
+        imageQualitySubtitle[0] =
+                Ui.actionRow(
+                        this,
+                        media,
+                        R.id.image_quality,
+                        getString(R.string.image_quality_title),
+                        Settings.getImageQuality(this).label,
+                        v -> showImageQualityDialog(imageQualitySubtitle[0]));
+
+        Ui.divider(this, media);
+
+        Ui.switchRow(
+                this,
+                media,
+                R.id.strip_metadata_switch,
+                getString(R.string.strip_metadata_title),
+                getString(R.string.strip_metadata_subtitle),
+                Settings.isStripMetadata(this),
+                (button, checked) -> Settings.setStripMetadata(this, checked));
+
+        Ui.divider(this, media);
+
         TextView[] qualitySubtitle = new TextView[1];
         qualitySubtitle[0] =
                 Ui.actionRow(
@@ -147,6 +275,26 @@ public final class MainActivity extends ThemedActivity {
                         "",
                         v -> SitePreferences.show(this, this::refreshSiteOverridesLabel));
         refreshSiteOverridesLabel();
+    }
+
+    private void showImageQualityDialog(TextView subtitle) {
+        Settings.ImageQuality[] options = Settings.ImageQuality.values();
+        String[] labels =
+                java.util.Arrays.stream(options).map(q -> q.label).toArray(String[]::new);
+        int selected = Settings.getImageQuality(this).ordinal();
+        Ui.dialog(this)
+                .setTitle(R.string.image_quality_title)
+                .setSingleChoiceItems(
+                        labels,
+                        selected,
+                        (dialog, which) -> {
+                            Settings.ImageQuality picked = options[which];
+                            Settings.setImageQuality(this, picked);
+                            subtitle.setText(picked.label);
+                            dialog.dismiss();
+                        })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void showQualityDialog(TextView subtitle) {
@@ -397,6 +545,129 @@ public final class MainActivity extends ThemedActivity {
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             share.setClipData(android.content.ClipData.newRawUri("Image", data.getData()));
             startActivity(share);
+        } else if (requestCode == REQUEST_SAVE_IMAGE
+                && resultCode == RESULT_OK
+                && data != null
+                && data.getData() != null) {
+            saveConvertedImage(data.getData());
+        } else if (requestCode == REQUEST_CREATE_IMAGE_DOCUMENT) {
+            finishLegacyImageSave(
+                    resultCode == RESULT_OK && data != null ? data.getData() : null);
         }
+    }
+
+    private ExecutorService ensureSaveExecutor() {
+        if (saveExecutor == null) saveExecutor = Executors.newSingleThreadExecutor();
+        return saveExecutor;
+    }
+
+    private void saveConvertedImage(Uri sourceUri) {
+        var app = getApplicationContext();
+        ImageProcessor.Options options = ImageProcessor.Options.fromSettings(this);
+        ensureSaveExecutor()
+                .execute(
+                        () -> {
+                            SharedFile processed = null;
+                            try {
+                                processed = ImageProcessor.process(app, sourceUri, options);
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    String folder = DeviceSaver.save(app, processed);
+                                    processed.file.delete();
+                                    runOnUiThread(
+                                            () ->
+                                                    Toast.makeText(
+                                                                    this,
+                                                                    getString(
+                                                                            R.string.saved_to_device,
+                                                                            folder),
+                                                                    Toast.LENGTH_LONG)
+                                                            .show());
+                                } else {
+                                    SharedFile ready = processed;
+                                    runOnUiThread(
+                                            () -> {
+                                                if (isFinishing() || isDestroyed()) {
+                                                    ready.file.delete();
+                                                    return;
+                                                }
+                                                if (pendingSaveImage != null) {
+                                                    pendingSaveImage.file.delete();
+                                                }
+                                                pendingSaveImage = ready;
+                                                try {
+                                                    startActivityForResult(
+                                                            DeviceSaver.createDocumentIntent(
+                                                                    ready,
+                                                                    System.currentTimeMillis()),
+                                                            REQUEST_CREATE_IMAGE_DOCUMENT);
+                                                } catch (android.content.ActivityNotFoundException
+                                                        error) {
+                                                    ready.file.delete();
+                                                    pendingSaveImage = null;
+                                                    Toast.makeText(
+                                                                    this,
+                                                                    R.string.save_failed,
+                                                                    Toast.LENGTH_LONG)
+                                                            .show();
+                                                }
+                                            });
+                                }
+                            } catch (IOException | RuntimeException | OutOfMemoryError error) {
+                                if (processed != null) processed.file.delete();
+                                String message =
+                                        error.getMessage() == null
+                                                ? getString(R.string.save_failed)
+                                                : error.getMessage();
+                                runOnUiThread(
+                                        () ->
+                                                Toast.makeText(this, message, Toast.LENGTH_LONG)
+                                                        .show());
+                            }
+                        });
+    }
+
+    private void finishLegacyImageSave(Uri targetUri) {
+        SharedFile file = pendingSaveImage;
+        pendingSaveImage = null;
+        if (file == null) return;
+        if (targetUri == null) {
+            file.file.delete();
+            return;
+        }
+        var app = getApplicationContext();
+        ensureSaveExecutor()
+                .execute(
+                        () -> {
+                            try {
+                                DeviceSaver.copyToUri(app, file, targetUri);
+                                runOnUiThread(
+                                        () ->
+                                                Toast.makeText(
+                                                                this,
+                                                                R.string.saved_generic,
+                                                                Toast.LENGTH_LONG)
+                                                        .show());
+                            } catch (IOException error) {
+                                runOnUiThread(
+                                        () ->
+                                                Toast.makeText(
+                                                                this,
+                                                                R.string.save_failed,
+                                                                Toast.LENGTH_LONG)
+                                                        .show());
+                            } finally {
+                                file.file.delete();
+                            }
+                        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (saveExecutor != null) saveExecutor.shutdownNow();
+        if (!isChangingConfigurations() && pendingSaveImage != null) {
+            pendingSaveImage.file.delete();
+            pendingSaveImage = null;
+        }
+        super.onDestroy();
     }
 }

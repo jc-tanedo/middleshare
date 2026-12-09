@@ -82,6 +82,16 @@ public class MediaCacheTest {
         assertEquals("image/png", MediaCache.mimeForMedia("photo.PNG"));
         assertEquals("image/webp", MediaCache.mimeForMedia("photo.webp"));
         assertEquals("video/mp4", MediaCache.mimeForMedia("clip.mp4"));
+
+        assertNull(MediaCache.mimeForAudio("m4a"));
+        assertNull(MediaCache.mimeForAudio("audio.txt"));
+        assertEquals("audio/mp4", MediaCache.mimeForAudio("track.m4a"));
+        assertEquals("audio/mpeg", MediaCache.mimeForAudio("track.MP3"));
+        assertEquals("audio/opus", MediaCache.mimeForAudio("track.opus"));
+        assertEquals("audio/ogg", MediaCache.mimeForAudio("track.ogg"));
+        assertEquals("audio/mp4", MediaCache.mimeForDownload("video.m4a"));
+        assertEquals("video/mp4", MediaCache.mimeForDownload("video.mp4"));
+        assertEquals("audio/mp4", MediaCache.mimeForMedia("track.m4a"));
     }
 
     @Test

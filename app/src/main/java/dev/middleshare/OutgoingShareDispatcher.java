@@ -51,10 +51,14 @@ final class OutgoingShareDispatcher {
     static Intent buildChooser(
             Context context, List<SharedFile> outputs, IntentSender onChosen) {
         Intent outgoing = buildOutgoingPayload(outputs);
-        String label =
-                outgoing.getType().startsWith("video/")
-                        ? "Share video"
-                        : "Share image" + (outputs.size() > 1 ? "s" : "");
+        String label;
+        if (outgoing.getType().startsWith("video/")) {
+            label = "Share video";
+        } else if (outgoing.getType().startsWith("audio/")) {
+            label = "Share audio";
+        } else {
+            label = "Share image" + (outputs.size() > 1 ? "s" : "");
+        }
         Intent chooser = Intent.createChooser(outgoing, label, onChosen);
         chooser.putExtra(
                 Intent.EXTRA_EXCLUDE_COMPONENTS, ShareIdentity.selfShareEntries(context));
@@ -98,6 +102,26 @@ final class OutgoingShareDispatcher {
             return Outcome.CHOOSER;
         } catch (ActivityNotFoundException | SecurityException e) {
             return Outcome.FAILED;
+        }
+    }
+
+    static Intent buildTextChooser(Context context, String text) {
+        Intent outgoing =
+                new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, text);
+        Intent chooser = Intent.createChooser(outgoing, "Share clean link");
+        chooser.putExtra(
+                Intent.EXTRA_EXCLUDE_COMPONENTS, ShareIdentity.selfShareEntries(context));
+        return chooser;
+    }
+
+    static boolean dispatchText(Activity activity, String text, int requestCode) {
+        try {
+            activity.startActivityForResult(buildTextChooser(activity, text), requestCode);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
         }
     }
 }

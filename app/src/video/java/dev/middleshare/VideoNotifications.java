@@ -103,7 +103,7 @@ final class VideoNotifications {
                         .setContentText(
                                 done
                                         ? (snapshot.ready()
-                                                ? context.getString(R.string.transfer_tap_send)
+                                                ? readyContentText(context, snapshot)
                                                 : snapshot.error)
                                         : snapshot.statusText)
                         .setContentIntent(
@@ -116,13 +116,20 @@ final class VideoNotifications {
         if (snapshot.destination != null)
             builder.setSubText(ShareDestinations.label(context, snapshot.destination));
         if (done) {
-            if (snapshot.ready())
+            if (snapshot.ready()) {
                 builder.addAction(
                         new Notification.Action.Builder(
                                         null,
                                         context.getString(R.string.transfer_send),
                                         open(context, snapshot, VideoDownloadActivity.SEND_READY))
                                 .build());
+                builder.addAction(
+                        new Notification.Action.Builder(
+                                        null,
+                                        context.getString(R.string.transfer_save),
+                                        open(context, snapshot, VideoDownloadActivity.SAVE_READY))
+                                .build());
+            }
             builder.addAction(
                     new Notification.Action.Builder(
                                     null,
@@ -144,5 +151,19 @@ final class VideoNotifications {
                             .build());
         }
         return builder.build();
+    }
+
+    private static String readyContentText(Context context, TransferSnapshot snapshot) {
+        long bytes = snapshot.totalBytes();
+        if (bytes <= 0) return context.getString(R.string.transfer_tap_send);
+        String size = android.text.format.Formatter.formatShortFileSize(context, bytes);
+        if (snapshot.sourceHost != null && !snapshot.sourceHost.isEmpty()) {
+            return snapshot.sourceHost
+                    + " · "
+                    + size
+                    + " · "
+                    + context.getString(R.string.transfer_tap_send);
+        }
+        return size + " · " + context.getString(R.string.transfer_tap_send);
     }
 }

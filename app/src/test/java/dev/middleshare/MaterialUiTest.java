@@ -1,6 +1,7 @@
 package dev.middleshare;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -13,6 +14,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -114,6 +116,13 @@ public class MaterialUiTest {
             TextView siteRow = activity.findViewById(R.id.site_overrides_row);
             assertNotNull(siteRow);
             assertTrue(siteRow.getText().toString().contains("1"));
+
+            TextView imageQualityRow = activity.findViewById(R.id.image_quality);
+            assertNotNull(imageQualityRow);
+            assertEquals(Settings.ImageQuality.HIGH.label, imageQualityRow.getText().toString());
+            MaterialSwitch stripSwitch = activity.findViewById(R.id.strip_metadata_switch);
+            assertNotNull(stripSwitch);
+            assertFalse(stripSwitch.isChecked());
         } finally {
             controller.pause().stop().destroy();
         }

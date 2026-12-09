@@ -1,7 +1,10 @@
 package dev.middleshare;
 
 import android.content.ComponentName;
+import android.content.Context;
+import android.text.format.Formatter;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -22,6 +25,8 @@ final class TransferSnapshot {
     final String error;
     final ComponentName destination;
     final List<SharedFile> outputs;
+    final String sourceHost;
+    final boolean canRetry;
 
     TransferSnapshot(
             String id,
@@ -32,6 +37,20 @@ final class TransferSnapshot {
             String error,
             ComponentName destination,
             List<SharedFile> outputs) {
+        this(id, notificationId, state, progressPercent, statusText, error, destination, outputs, null, false);
+    }
+
+    TransferSnapshot(
+            String id,
+            int notificationId,
+            State state,
+            int progressPercent,
+            String statusText,
+            String error,
+            ComponentName destination,
+            List<SharedFile> outputs,
+            String sourceHost,
+            boolean canRetry) {
         this.id = id;
         this.notificationId = notificationId;
         this.state = state;
@@ -43,6 +62,8 @@ final class TransferSnapshot {
                 outputs == null
                         ? Collections.emptyList()
                         : Collections.unmodifiableList(outputs);
+        this.sourceHost = sourceHost;
+        this.canRetry = canRetry;
     }
 
     boolean completed() {
@@ -57,8 +78,53 @@ final class TransferSnapshot {
         return state == State.REMOVED;
     }
 
+    long totalBytes() {
+        long total = 0;
+        for (SharedFile output : outputs) {
+            if (output.file != null && output.file.isFile()) {
+                total += output.file.length();
+            }
+        }
+        return total;
+    }
+
+    boolean isAudio() {
+        for (SharedFile output : outputs) {
+            if (output.mime != null && output.mime.startsWith("audio/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    String summaryDetail(Context context) {
+        List<String> parts = new ArrayList<>();
+        if (state == State.FAILED) {
+            if (sourceHost != null && !sourceHost.isEmpty()) parts.add(sourceHost);
+            if (error != null && !error.isEmpty()) parts.add(error);
+            return String.join(" · ", parts);
+        }
+        if (ready()) {
+            if (sourceHost != null && !sourceHost.isEmpty()) parts.add(sourceHost);
+            parts.add(isAudio() ? "Audio" : "Video");
+            long bytes = totalBytes();
+            if (bytes > 0) parts.add(Formatter.formatShortFileSize(context, bytes));
+            return String.join(" · ", parts);
+        }
+        return sourceHost == null ? "" : sourceHost;
+    }
+
     TransferSnapshot withProgress(int percent, String status) {
         return new TransferSnapshot(
-                id, notificationId, state, percent, status, error, destination, outputs);
+                id,
+                notificationId,
+                state,
+                percent,
+                status,
+                error,
+                destination,
+                outputs,
+                sourceHost,
+                canRetry);
     }
 }

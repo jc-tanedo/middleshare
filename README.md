@@ -12,10 +12,10 @@
   <a href="#download">Download</a> · <a href="#how-it-works">How it works</a> · <a href="#documentation">Documentation</a>
 </p>
 
-MiddleShare sits between Android's share sheet and your destination app. Convert WebP images to JPEG or PNG, or download a video from a supported link, then share the resulting file.
+MiddleShare sits between Android's share sheet and your destination app. Convert WebP, HEIC, or AVIF images to JPEG or PNG (with optional EXIF stripping and size presets), download video or audio from a supported link, strip tracking parameters, and share or save the resulting file.
 
 - **Small by default.** Native Java, Android image codecs, and Material 3 UI components (shrunk with R8), with no video runtimes in the main app.
-- **Video when you need it.** An optional add-on brings yt-dlp and FFmpeg, with quality presets and per-site preferences.
+- **Video & audio when you need it.** An optional add-on brings yt-dlp and FFmpeg, with video/audio quality presets, per-site preferences, in-session retry, and clean-link fallback.
 - **Fits your phone.** Grouped Material 3 settings with progressive disclosure, compact share drawers, a Nord-inspired dark theme, and a Sage light theme that follow your device settings.
 
 ## Download
@@ -33,17 +33,17 @@ Android may ask you to allow installation from your browser or file manager. `SH
 
 ## How it works
 
-1. Share an image or one supported video link to **MiddleShare**.
-2. WebP converts using your saved format. For a video, choose a quality and tap **Download video**.
-3. Pick the app that should receive the file. The video drawer stays open by default. Tap **Minimize** to continue in the background, then tap the **Finished** notification to open Android’s share sheet.
+1. Share an image or one supported video link to **MiddleShare**, or tap **Paste video link** on the home screen.
+2. WebP, HEIC, and AVIF convert using your saved format, quality preset, and metadata-stripping preference. For a video link, choose a quality preset (**Best**, **Mobile**, **Standard**, **Full**, **Audio only**, or **Custom**) and tap **Download video** / **Download audio**, or tap **Share clean link** to share the URL with tracking parameters removed.
+3. Pick the app that should receive the file, or save converted images (`Pictures/MiddleShare`) and downloaded video/audio (`Movies/MiddleShare` / `Music/MiddleShare`) to your device. The video drawer stays open by default. Tap **Minimize** to continue in the background, then tap **Finished** to share or save.
 
-Open MiddleShare to choose your **Favorite app**, pick **JPEG or PNG**, set default video quality, manage per-site overrides, expand **How MiddleShare works**, or change the theme. Video defaults to **Best**, letting yt-dlp choose. **Mobile**, **Standard**, **Full**, and **Custom** are also available; Custom loads formats only when selected.
+Open MiddleShare to choose your **Favorite app**, try or save a converted image, paste a link from your clipboard, pick **JPEG or PNG**, choose **Image quality & size**, toggle **Strip photo metadata**, set default video/audio quality, manage per-site overrides, expand **How MiddleShare works**, or change the theme. **Custom** loads formats only when selected.
 
 Choose a **Favorite app** in settings to enable the **MiddleShare Favorite** share shortcut. Images go straight to that app after processing; video links use the saved quality and destination. Custom video quality still asks you to choose a format.
 
-The main app works offline and requests no internet permission. Video downloads contact the source site and need the optional add-on. Sharing a video link without it offers the Releases page so you can install it once and retry.
+The main app works offline (including WebP/HEIC/AVIF conversion, EXIF removal, saving images, and clean-link sharing) and requests no internet permission. Video/audio downloads contact the source site and need the optional add-on. Sharing a video link without it offers both the Releases page and **Share clean link**.
 
-**Good to know:** animated WebP becomes a still image, other image formats pass through unchanged, videos have a 256 MiB final-file limit, and one video downloads at a time. Background downloads use an Android foreground service. Force-stopping the app or restarting the phone interrupts them. Support varies by site; there is no sign-in/cookie flow. See [usage and limits](docs/USAGE.md) for details.
+**Good to know:** animated WebP becomes a still image, unmodified GIF/JPEG/PNG pass through unless resized or metadata-stripped, downloads have a 256 MiB final-file limit, and one download runs at a time. Background downloads use an Android foreground service; completed downloads show file size and (while in memory) source host and a one-tap **Try again** retry on errors, while source URLs and hosts are never saved to disk. Support varies by site; there is no sign-in/cookie flow. See [usage and limits](docs/USAGE.md) for details.
 
 ## Documentation
 
