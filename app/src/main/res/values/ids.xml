@@ -39,4 +39,14 @@
     <item name="share_progress_bar" type="id" />
     <item name="share_destination_pill" type="id" />
     <item name="transfer_progress_bar" type="id" />
+    <item name="paste_link" type="id" />
+    <item name="paste_link_input" type="id" />
+    <item name="share_clean_link" type="id" />
+    <item name="image_quality" type="id" />
+    <item name="strip_metadata_switch" type="id" />
+    <item name="video_share_clean_link" type="id" />
+    <item name="save_image" type="id" />
+    <item name="transfer_save" type="id" />
+    <item name="transfer_detail" type="id" />
+    <item name="transfer_retry" type="id" />
 </resources>

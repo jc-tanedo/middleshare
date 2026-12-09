@@ -112,6 +112,11 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
         Ui.gap(this, page, 16);
         page.addView(download, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(this, page, 8);
+        Button shareClean = Ui.button(this, R.string.share_clean_link, false);
+        shareClean.setId(R.id.video_share_clean_link);
+        shareClean.setOnClickListener(v -> shareCleanLink());
+        page.addView(shareClean, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(this, page, 8);
         Button cancel = Ui.button(this, R.string.cancel, false);
         cancel.setOnClickListener(v -> finish());
         page.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
@@ -143,12 +148,21 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             lookup = null;
         }
         formats.setVisibility(custom ? View.VISIBLE : View.GONE);
+        download.setText(quality.isAudioOnly() ? R.string.download_audio : R.string.download_video);
         download.setEnabled(!custom);
         status.setText(custom ? R.string.video_format_loading : R.string.video_preset_hint);
         if (custom) {
             if (lookup == null) lookup = newLookup();
             lookup.attach(this);
         }
+    }
+
+    private void shareCleanLink() {
+        if (!OutgoingShareDispatcher.dispatchText(this, LinkCleaner.clean(link), 0)) {
+            android.widget.Toast.makeText(this, R.string.no_share_app, android.widget.Toast.LENGTH_LONG)
+                    .show();
+        }
+        finish();
     }
 
     private VideoExtractor.FormatLookup newLookup() {

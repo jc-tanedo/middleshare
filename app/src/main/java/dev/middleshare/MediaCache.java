@@ -31,6 +31,16 @@ final class MediaCache {
                     "ts", "video/mp2t",
                     "ogv", "video/ogg");
 
+    private static final Map<String, String> AUDIO_MIMES =
+            Map.of(
+                    "m4a", "audio/mp4",
+                    "mp3", "audio/mpeg",
+                    "opus", "audio/opus",
+                    "ogg", "audio/ogg",
+                    "aac", "audio/aac",
+                    "wav", "audio/wav",
+                    "flac", "audio/flac");
+
     private static final Map<String, String> IMAGE_MIMES =
             Map.of(
                     "jpg", "image/jpeg",
@@ -113,14 +123,24 @@ final class MediaCache {
         return ext == null ? null : VIDEO_MIMES.get(ext);
     }
 
+    static String mimeForAudio(String name) {
+        String ext = extensionOf(name);
+        return ext == null ? null : AUDIO_MIMES.get(ext);
+    }
+
+    static String mimeForDownload(String name) {
+        String video = mimeForVideo(name);
+        return video != null ? video : mimeForAudio(name);
+    }
+
     static String mimeForImage(String name) {
         String ext = extensionOf(name);
         return ext == null ? null : IMAGE_MIMES.get(ext);
     }
 
     static String mimeForMedia(String name) {
-        String video = mimeForVideo(name);
-        return video != null ? video : mimeForImage(name);
+        String download = mimeForDownload(name);
+        return download != null ? download : mimeForImage(name);
     }
 
     static String extensionForImageMime(String mime) throws IOException {

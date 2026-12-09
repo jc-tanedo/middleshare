@@ -15,6 +15,14 @@ public class VideoQualityTest {
         assertEquals("bv*+ba/b", VideoQuality.FULL.selector(null, false));
         assertNull(VideoQuality.BEST.sort());
         assertTrue(VideoQuality.FULL.sort().startsWith("res,"));
+        assertTrue(VideoQuality.AUDIO.isAudioOnly());
+        assertFalse(VideoQuality.BEST.isAudioOnly());
+        assertFalse(VideoQuality.MOBILE.isAudioOnly());
+        assertFalse(VideoQuality.STANDARD.isAudioOnly());
+        assertFalse(VideoQuality.FULL.isAudioOnly());
+        assertFalse(VideoQuality.CUSTOM.isAudioOnly());
+        assertEquals("ba[ext=m4a]/ba/b", VideoQuality.AUDIO.selector(null, false));
+        assertEquals("acodec:aac,ext:m4a", VideoQuality.AUDIO.sort());
         assertEquals(VideoQuality.BEST, VideoQuality.parse("invalid"));
         assertEquals(VideoQuality.BEST, VideoQuality.parse(null));
     }

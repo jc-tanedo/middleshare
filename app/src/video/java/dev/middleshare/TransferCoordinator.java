@@ -62,6 +62,12 @@ final class TransferCoordinator {
         final int notificationId;
         final ComponentName destination;
         final VideoExtractor extractor;
+        final VideoQuality quality;
+        // Source URL/host and lookup parameters live strictly in memory for retry; never persisted.
+        final String sourceUrl;
+        final String sourceHost;
+        final String customFormatId;
+        final boolean needsAudio;
         TransferSnapshot.State state;
         int progressPercent;
         String statusText;
@@ -74,6 +80,11 @@ final class TransferCoordinator {
                 int notificationId,
                 ComponentName destination,
                 VideoExtractor extractor,
+                VideoQuality quality,
+                String sourceUrl,
+                String sourceHost,
+                String customFormatId,
+                boolean needsAudio,
                 TransferSnapshot.State state,
                 int progressPercent,
                 String statusText,
@@ -83,6 +94,11 @@ final class TransferCoordinator {
             this.notificationId = notificationId;
             this.destination = destination;
             this.extractor = extractor;
+            this.quality = quality == null ? VideoQuality.BEST : quality;
+            this.sourceUrl = sourceUrl;
+            this.sourceHost = sourceHost;
+            this.customFormatId = customFormatId;
+            this.needsAudio = needsAudio;
             this.state = state;
             this.progressPercent = progressPercent;
             this.statusText = statusText;
@@ -91,6 +107,7 @@ final class TransferCoordinator {
         }
 
         TransferSnapshot snapshot() {
+            boolean retryable = state == TransferSnapshot.State.FAILED && sourceUrl != null;
             return new TransferSnapshot(
                     id,
                     notificationId,
@@ -99,7 +116,9 @@ final class TransferCoordinator {
                     statusText,
                     error,
                     destination,
-                    outputs);
+                    outputs,
+                    sourceHost,
+                    retryable);
         }
     }
 
@@ -210,6 +229,11 @@ final class TransferCoordinator {
                             notifId,
                             destination,
                             extractor,
+                            quality,
+                            url,
+                            Settings.videoHost(url),
+                            customFormatId,
+                            needsAudio,
                             TransferSnapshot.State.RUNNING,
                             -1,
                             app.getString(R.string.transfer_starting),
@@ -260,20 +284,28 @@ final class TransferCoordinator {
     }
 
     private void handleProgress(Record record, VideoExtractor.Stage stage, int percent) {
+        boolean audio = record.quality.isAudioOnly();
         String text;
         switch (stage) {
             case STARTING:
                 text = app.getString(R.string.transfer_starting);
                 break;
             case FINDING:
-                text = "Finding a downloadable video…";
+                text = audio ? "Finding audio…" : "Finding a downloadable video…";
                 break;
             case DOWNLOADING:
-                text =
-                        percent >= 0
-                                ? String.format(
-                                        Locale.getDefault(), "Downloading video… %d%%", percent)
-                                : "Downloading or preparing video…";
+                if (percent >= 0) {
+                    text =
+                            String.format(
+                                    Locale.getDefault(),
+                                    audio ? "Downloading audio… %d%%" : "Downloading video… %d%%",
+                                    percent);
+                } else {
+                    text =
+                            audio
+                                    ? "Downloading or preparing audio…"
+                                    : "Downloading or preparing video…";
+                }
                 break;
             default:
                 text = app.getString(R.string.transfer_starting);
@@ -406,6 +438,43 @@ final class TransferCoordinator {
         removeInternal(id, false);
     }
 
+    String sourceUrlFor(String id) {
+        if (!validId(id)) return null;
+        synchronized (this) {
+            Record record = records.get(id);
+            return record == null ? null : record.sourceUrl;
+        }
+    }
+
+    TransferSnapshot retry(String id) throws IOException {
+        if (!validId(id)) throw new IOException(app.getString(R.string.transfer_missing));
+        String url;
+        VideoQuality quality;
+        String customFormatId;
+        boolean needsAudio;
+        ComponentName destination;
+        synchronized (this) {
+            Record failed = records.get(id);
+            if (failed == null
+                    || failed.state != TransferSnapshot.State.FAILED
+                    || failed.sourceUrl == null) {
+                throw new IOException(app.getString(R.string.transfer_interrupted));
+            }
+            for (Record existing : records.values()) {
+                if (!id.equals(existing.id) && existing.state == TransferSnapshot.State.RUNNING) {
+                    throw new IOException(app.getString(R.string.transfer_already_running));
+                }
+            }
+            url = failed.sourceUrl;
+            quality = failed.quality;
+            customFormatId = failed.customFormatId;
+            needsAudio = failed.needsAudio;
+            destination = failed.destination;
+        }
+        discard(id);
+        return start(url, quality, customFormatId, needsAudio, destination);
+    }
+
     private void removeInternal(String id, boolean keepOutputFiles) {
         if (!validId(id)) return;
         TransferSnapshot removedSnapshot = null;
@@ -533,7 +602,7 @@ final class TransferCoordinator {
                 String name = files.getString(i);
                 if (!MediaCache.isCachedFileName(name)) throw new IOException("Invalid cached file");
                 File output = new File(MediaCache.sharedDirectory(app), name);
-                String mime = MediaCache.mimeForVideo(name);
+                String mime = MediaCache.mimeForDownload(name);
                 if (!output.isFile() || mime == null) {
                     error = app.getString(R.string.transfer_missing);
                 } else {
@@ -555,6 +624,11 @@ final class TransferCoordinator {
                     notifId,
                     destination,
                     null,
+                    VideoQuality.BEST,
+                    null,
+                    null,
+                    null,
+                    false,
                     state,
                     error == null ? 100 : -1,
                     status,

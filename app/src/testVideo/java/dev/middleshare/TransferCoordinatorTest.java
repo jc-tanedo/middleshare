@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.view.View;
 import android.widget.Button;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 import org.junit.After;
@@ -186,6 +187,13 @@ public class TransferCoordinatorTest {
         assertTrue(restored.ready());
         assertEquals(TARGET, restored.destination);
         assertEquals(done.outputs.get(0).file, restored.outputs.get(0).file);
+        assertEquals("example.org", done.sourceHost);
+        assertTrue(done.totalBytes() > 0);
+        assertFalse(done.isAudio());
+        assertNull(restored.sourceHost);
+        assertFalse(restored.canRetry);
+        assertEquals(done.totalBytes(), restored.totalBytes());
+        assertTrue(restored.summaryDetail(context).contains("Video"));
 
         // Legacy advance "destination" key is ignored; only "favorite" restores.
         JSONObject rewritten = new JSONObject(json);
@@ -198,6 +206,44 @@ public class TransferCoordinatorTest {
         assertNotNull(withoutFavorite);
         assertNull(withoutFavorite.destination);
         assertTrue(withoutFavorite.ready());
+
+        TransferCoordinator audioCoord =
+                coordinator(
+                        new VideoExtractor.Runtime() {
+                            @Override
+                            public void init() {}
+
+                            @Override
+                            public void download(
+                                    VideoExtractor.DownloadSpec spec,
+                                    String id,
+                                    VideoExtractor.ProgressListener p)
+                                    throws Exception {
+                                Files.write(
+                                        new File(spec.workDir, "video.m4a").toPath(),
+                                        new byte[] {4, 5, 6});
+                            }
+
+                            @Override
+                            public String inspectFormats(String url, String id) {
+                                return null;
+                            }
+
+                            @Override
+                            public void cancel(String id) {}
+                        },
+                        Runnable::run);
+        TransferSnapshot audioDone =
+                audioCoord.start(
+                        "https://example.org/audio", VideoQuality.AUDIO, null, false, TARGET);
+        assertTrue(audioDone.ready());
+        assertEquals("audio/mp4", audioDone.outputs.get(0).mime);
+
+        TransferCoordinator audioRestoredCoord = coordinator(succeedingRuntime(), Runnable::run);
+        TransferSnapshot audioRestored = audioRestoredCoord.find(audioDone.id);
+        assertNotNull(audioRestored);
+        assertTrue(audioRestored.ready());
+        assertEquals("audio/mp4", audioRestored.outputs.get(0).mime);
     }
 
     @Test
@@ -288,6 +334,9 @@ public class TransferCoordinatorTest {
             Button open = activity.findViewById(R.id.transfer_open);
             assertNotNull(open);
             assertEquals(context.getString(R.string.transfer_send), open.getText().toString());
+            Button save = activity.findViewById(R.id.transfer_save);
+            assertNotNull(save);
+            assertEquals(View.VISIBLE, save.getVisibility());
             open.performClick();
             Intent launched = shadowOf(activity).getNextStartedActivity();
             assertEquals(VideoDownloadActivity.class.getName(), launched.getComponent().getClassName());
@@ -298,6 +347,21 @@ public class TransferCoordinatorTest {
             assertEquals(View.VISIBLE, activity.findViewById(R.id.transfers_empty).getVisibility());
         } finally {
             controller.pause().stop().destroy();
+        }
+
+        List<Runnable> deferred = new ArrayList<>();
+        TransferCoordinator runningCoord = coordinator(succeedingRuntime(), deferred::add);
+        TransferCoordinator.setSharedForTests(runningCoord);
+        TransferSnapshot running =
+                runningCoord.start("https://example.org/running", VideoQuality.BEST, null, false, null);
+        var runningController = Robolectric.buildActivity(VideoTransfersActivity.class).setup();
+        try {
+            assertEquals(
+                    View.GONE,
+                    runningController.get().findViewById(R.id.transfer_save).getVisibility());
+        } finally {
+            runningController.pause().stop().destroy();
+            runningCoord.discard(running.id);
         }
     }
 
@@ -338,5 +402,155 @@ public class TransferCoordinatorTest {
         assertEquals(context.getString(R.string.transfer_interrupted), updated.error);
         assertEquals(1, published.size());
         assertEquals(TransferSnapshot.State.FAILED, published.get(0).state);
+    }
+
+    @Test
+    public void retryPreservesInMemoryParametersAndDiskRestoredFailureCannotRetry()
+            throws Exception {
+        List<VideoExtractor.DownloadSpec> specs = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean failFirst =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        TransferCoordinator coord =
+                coordinator(
+                        new VideoExtractor.Runtime() {
+                            @Override
+                            public void init() {}
+
+                            @Override
+                            public void download(
+                                    VideoExtractor.DownloadSpec spec,
+                                    String id,
+                                    VideoExtractor.ProgressListener p)
+                                    throws Exception {
+                                specs.add(spec);
+                                if (failFirst.getAndSet(false)) {
+                                    throw new IOException("simulated failure");
+                                }
+                                Files.write(
+                                        new File(spec.workDir, "video.mp4").toPath(),
+                                        new byte[] {1, 2, 3, 4, 5});
+                            }
+
+                            @Override
+                            public String inspectFormats(String url, String id) {
+                                return null;
+                            }
+
+                            @Override
+                            public void cancel(String id) {}
+                        },
+                        Runnable::run);
+
+        TransferSnapshot failed =
+                coord.start(
+                        "https://example.org/watch?v=1",
+                        VideoQuality.CUSTOM,
+                        "137",
+                        true,
+                        TARGET);
+        assertEquals(TransferSnapshot.State.FAILED, failed.state);
+        assertTrue(failed.canRetry);
+        assertEquals("example.org", failed.sourceHost);
+        assertEquals("https://example.org/watch?v=1", coord.sourceUrlFor(failed.id));
+
+        TransferSnapshot retried = coord.retry(failed.id);
+        assertNotEquals(failed.id, retried.id);
+        assertNull(coord.find(failed.id));
+        assertTrue(retried.ready());
+        assertEquals("example.org", retried.sourceHost);
+        assertFalse(retried.canRetry);
+        assertEquals(2, specs.size());
+        assertEquals("https://example.org/watch?v=1", specs.get(1).url);
+        assertEquals(VideoQuality.CUSTOM, specs.get(1).quality);
+        assertEquals("137", specs.get(1).customFormatId);
+        assertTrue(specs.get(1).needsAudio);
+        assertEquals(TARGET, retried.destination);
+
+        assertThrows(IOException.class, () -> coord.retry(retried.id));
+
+        // Simulate process restart with a failed record: retry must be disallowed cleanly.
+        List<Runnable> deferred = new ArrayList<>();
+        TransferCoordinator crashSource = coordinator(succeedingRuntime(), deferred::add);
+        TransferSnapshot inFlight =
+                crashSource.start("https://example.org/lost", VideoQuality.MOBILE, null, false, null);
+        TransferCoordinator restoredCoord = coordinator(succeedingRuntime(), Runnable::run);
+        TransferSnapshot restoredFailed = restoredCoord.find(inFlight.id);
+        assertNotNull(restoredFailed);
+        assertEquals(TransferSnapshot.State.FAILED, restoredFailed.state);
+        assertFalse(restoredFailed.canRetry);
+        assertNull(restoredCoord.sourceUrlFor(restoredFailed.id));
+        assertThrows(IOException.class, () -> restoredCoord.retry(restoredFailed.id));
+    }
+
+    @Test
+    public void transfersActivityShowsMetadataDetailAndInMemoryRetryOnly() throws Exception {
+        TransferCoordinator coord =
+                coordinator(
+                        new VideoExtractor.Runtime() {
+                            @Override
+                            public void init() {}
+
+                            @Override
+                            public void download(
+                                    VideoExtractor.DownloadSpec spec,
+                                    String id,
+                                    VideoExtractor.ProgressListener p)
+                                    throws Exception {
+                                throw new IOException("network error");
+                            }
+
+                            @Override
+                            public String inspectFormats(String url, String id) {
+                                return null;
+                            }
+
+                            @Override
+                            public void cancel(String id) {}
+                        },
+                        Runnable::run);
+        TransferCoordinator.setSharedForTests(coord);
+        TransferSnapshot failed =
+                coord.start("https://example.org/fail", VideoQuality.BEST, null, false, null);
+
+        var controller = Robolectric.buildActivity(VideoTransfersActivity.class).setup();
+        try {
+            VideoTransfersActivity activity = controller.get();
+            TextView detail = activity.findViewById(R.id.transfer_detail);
+            assertNotNull(detail);
+            assertTrue(detail.getText().toString().contains("example.org"));
+            assertEquals(View.GONE, activity.findViewById(R.id.transfer_open).getVisibility());
+            Button retry = activity.findViewById(R.id.transfer_retry);
+            assertNotNull(retry);
+            assertEquals(View.VISIBLE, retry.getVisibility());
+            retry.performClick();
+            Intent relaunched = shadowOf(activity).getNextStartedActivity();
+            assertNotNull(relaunched);
+            assertEquals(
+                    VideoDownloadActivity.class.getName(), relaunched.getComponent().getClassName());
+            assertEquals(
+                    VideoDownloadActivity.OPEN, relaunched.getAction());
+            assertNotEquals(
+                    failed.id, relaunched.getStringExtra(VideoDownloadActivity.TRANSFER));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+
+        // Restored failed transfer hides retry and open buttons.
+        List<Runnable> deferred = new ArrayList<>();
+        TransferCoordinator incompleteCoord = coordinator(succeedingRuntime(), deferred::add);
+        TransferSnapshot interrupted =
+                incompleteCoord.start(
+                        "https://example.org/interrupted", VideoQuality.BEST, null, false, null);
+        TransferCoordinator restored = coordinator(succeedingRuntime(), Runnable::run);
+        TransferCoordinator.setSharedForTests(restored);
+        var restoredController = Robolectric.buildActivity(VideoTransfersActivity.class).setup();
+        try {
+            VideoTransfersActivity activity = restoredController.get();
+            assertEquals(View.GONE, activity.findViewById(R.id.transfer_retry).getVisibility());
+            assertEquals(View.GONE, activity.findViewById(R.id.transfer_open).getVisibility());
+            restored.discard(interrupted.id);
+        } finally {
+            restoredController.pause().stop().destroy();
+        }
     }
 }

@@ -1,11 +1,12 @@
 # Usage and limits
 
-- **Images:** Share an image attachment → MiddleShare → your destination app. JPEG is the default (quality 92, white background for transparency); select PNG in settings to preserve transparency. Other supported image formats pass through byte-for-byte. Batches support up to 20 images.
-- **Video links:** Share one HTTP/HTTPS link as text → MiddleShare → wait for the download → choose the receiving app. Captions containing one link work. Image attachments take precedence over caption links. yt-dlp determines whether a link is supported; no separate double-fetch probe is needed.
+- **Images:** Share an image attachment → MiddleShare → your destination app. Converts WebP, HEIC, and AVIF (using Android’s built-in codecs; AVIF requires Android 12+ / device codec support) to JPEG or PNG. Choose **JPEG** (white background for transparency) or **PNG** (preserves transparency), select **Image quality & size** (**High · 92%**, **Balanced · 82% · max 2048px**, or **Compact · 72% · max 1280px**), and optionally enable **Strip photo metadata** to re-encode JPEGs and PNGs without camera/location EXIF tags. Unmodified GIFs and non-resized/unstripped formats pass through byte-for-byte. Batches support up to 20 images.
+- **Video links & clean URLs:** Share one HTTP/HTTPS link as text — or tap **Paste video link** on the home screen (which pre-fills a clipboard URL when tapped) → wait for the download → choose the receiving app or save to device. Captions containing one link work. Image attachments take precedence over caption links. **Share clean link** (available in the paste dialog, missing-add-on prompt, quality sheet, and download error sheet) removes common tracking parameters (`utm_*`, `fbclid`, `igshid`, `si`, `mibextid`, and host-specific tracking parameters) offline while keeping functional parameters (`v`, timestamp `t`, playlists, fragments). Raw shared links still go to yt-dlp unmodified unless you pick **Share clean link**.
+- **Save to device:** Tap **Save converted image** on the home screen, or **Save to device** in **View downloads** or the **Finished** notification, to save processed images to `Pictures/MiddleShare`, videos to `Movies/MiddleShare`, and audio to `Music/MiddleShare` on Android 10+ (or via the system document picker on Android 9).
 - **Appearance:** Uses the device theme by default, including automatic light/dark changes. Dark uses a Nord-inspired slate and frost palette; Light keeps the softer neutral palette. Choose **Light** or **Dark** to override it.
 - **Settings:** Built with Material 3 (`Theme.Material3.DayNight.NoActionBar`), organizing settings into four grouped sections (**Sharing**, **Media defaults**, **Video add-on**, and **App & info**) with progressive disclosure for site overrides and help details. **Site preferences** opens a list where you can add, edit, or remove host overrides.
 - **Icon:** Original share-node M artwork, with a dotted split, adaptive launcher masks, and Android 13+ monochrome themed-icon support.
-- **Try an image:** The home screen can open the system document picker.
+- **Try an image:** The home screen can open the system document picker to convert and share or save directly.
 
 The optional video add-on contains yt-dlp with Python, QuickJS, and FFmpeg. The main APK contains none of these runtimes. The tools initialize only for video links. Best leaves format selection to yt-dlp. Mobile and Standard cap the resolution at 480p and 1080p; Full has no resolution cap. Separate streams are merged without re-encoding. WebM or MKV may be used when an MP4-compatible source is unavailable. No conversion server is used. Link downloads contact the original site and consume your internet connection; image conversion stays local.
 
@@ -19,6 +20,7 @@ Choose the default or add per-domain overrides in the main app’s **Video links
 | Best (default) | Let yt-dlp choose its default format without extra format sorting |
 | Standard | Best available video up to 1080p |
 | Full | Best available resolution; potentially much larger |
+| Audio only · M4A | Best available audio converted/extracted to M4A (`audio/mp4`) |
 | Custom | Fetch this link’s formats on demand, then choose an exact video format |
 
 Presets start without a separate format-list lookup. Merely opening settings or the quality drawer with a preset selected never requests format metadata. Selecting **Custom** performs a cancellable metadata lookup (60-second deadline), then shows resolution, container, codec, frame rate, and known/estimated size. Video-only formats are paired with available audio. Sizes for these formats exclude added audio. DRM, audio-only, and storyboard formats are excluded.
@@ -37,7 +39,7 @@ On Android 13+, the video add-on asks for notification permission. If you declin
 
 Opening the native share sheet retains the finished download and its notification so you can retry after canceling. Selecting a share target clears the notification and pending record; the cached file remains readable by the receiving app. Direct favorite handoff also clears its notification. Use **Discard** when you no longer need a pending file. MiddleShare cannot observe the final Send action inside another app. Files and completed records expire after 24 hours, and Android may evict cached files sooner.
 
-Ready-file metadata and the optional favorite are saved privately without the source URL. Rotation and minimizing do not restart a download. A force stop, reboot, service timeout, or process loss can interrupt it; interrupted records explain that you need to share the link again. There is no automatic restart or resumable download queue. Android may allow users to dismiss ongoing notifications; pending work remains accessible in **View downloads**.
+Ready-file metadata and the optional favorite are saved privately without the source URL or source host. Download cards and notifications show the formatted file size, media type, and—only while kept in memory during the current session—the source host and a one-tap **Try again** button if a download fails. After process loss or reboot, source URLs are no longer in memory, so interrupted records still require sharing the link again; there is no automatic restart or resumable download queue. Android may allow users to dismiss ongoing notifications; pending work remains accessible in **View downloads**.
 
 ## Favorite share shortcut
 
@@ -56,7 +58,7 @@ The favorite is a local app/activity preference. Sender-supplied destination ext
 - Cancelling or failing removes partial files. Successful outputs live in private cache and are pruned on the next share after 24 hours. Android may evict cached files earlier. Old interrupted download directories are pruned as well.
 - Read-only content URIs, MIME types, filenames, sizes, `EXTRA_STREAM`, and `ClipData` read grants let receiving apps read the files. MiddleShare excludes itself from the outgoing chooser.
 
-WebP is detected from contents rather than the supplied MIME type or extension. Animated WebP becomes a still image. WebP metadata is not copied; decoding applies supported orientation and sRGB conversion. Images have a 64 MiB input limit and a decoding pixel budget of the smaller of 16 million pixels and `maxHeapBytes / 16`. Oversized images are rejected instead of silently resized.
+WebP, HEIC, and AVIF are detected from file headers rather than the supplied MIME type or extension. Animated WebP becomes a still image. Decoding applies supported orientation and sRGB conversion; **Strip photo metadata** omits EXIF tags when re-encoding. Images have a 64 MiB input limit, a 256 million pixel source guard, and a decoding pixel budget of the smaller of 16 million pixels and `maxHeapBytes / 16`; images exceeding the preset longest-edge limit or decoding budget are proportionally downscaled to fit safely.
 
 Some links require sign-in or site-specific access, or may stop working when a site changes. This app does not provide a login/cookie flow. Image URLs are not downloaded as images by the video processor. Updated extractors ship in new app builds; see [THIRD_PARTY.md](../THIRD_PARTY.md) for the pinned yt-dlp release and checksum.
 

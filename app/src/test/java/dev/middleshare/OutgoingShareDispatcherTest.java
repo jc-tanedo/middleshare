@@ -112,4 +112,26 @@ public class OutgoingShareDispatcherTest {
                         List.of(png),
                         new ComponentName("missing.app", "missing.app.Send")));
     }
+
+    @Test
+    public void textChooserWrapsPlainTextShareAndExcludesMiddleShareEntries() {
+        Intent chooser =
+                OutgoingShareDispatcher.buildTextChooser(context, "https://example.com/v");
+        assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+        Intent inner = chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+        assertNotNull(inner);
+        assertEquals(Intent.ACTION_SEND, inner.getAction());
+        assertEquals("text/plain", inner.getType());
+        assertEquals("https://example.com/v", inner.getStringExtra(Intent.EXTRA_TEXT));
+
+        Parcelable[] excluded = chooser.getParcelableArrayExtra(Intent.EXTRA_EXCLUDE_COMPONENTS);
+        assertNotNull(excluded);
+        List<Parcelable> list = Arrays.asList(excluded);
+        assertTrue(list.contains(new ComponentName(context, ShareActivity.class)));
+
+        Intent audioChooser =
+                OutgoingShareDispatcher.buildChooser(
+                        context, List.of(file("m4a", "audio/mp4")), null);
+        assertEquals("Share audio", audioChooser.getStringExtra(Intent.EXTRA_TITLE));
+    }
 }

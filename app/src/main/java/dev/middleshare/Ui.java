@@ -18,6 +18,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -30,6 +31,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 final class Ui {
@@ -186,6 +188,46 @@ final class Ui {
         row.setOnClickListener(onClick);
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
         return subtitle;
+    }
+
+    static MaterialSwitch switchRow(
+            Activity a,
+            LinearLayout parent,
+            int switchId,
+            String title,
+            String subtitle,
+            boolean initialChecked,
+            CompoundButton.OnCheckedChangeListener onChecked) {
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setMinimumHeight(dp(a, 52));
+        row.setPadding(dp(a, 8), dp(a, 10), dp(a, 8), dp(a, 10));
+        row.setBackground(
+                new RippleDrawable(
+                        ColorStateList.valueOf(a.getColor(R.color.ripple)),
+                        null,
+                        shape(a, R.color.ink, 14)));
+
+        LinearLayout labels = new LinearLayout(a);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.addView(text(a, title, 15, INK, true));
+        labels.addView(text(a, subtitle, 13, MUTED, false));
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        labelParams.setMarginEnd(dp(a, 12));
+        row.addView(labels, labelParams);
+
+        MaterialSwitch toggle = new MaterialSwitch(a);
+        toggle.setId(switchId);
+        toggle.setChecked(initialChecked);
+        toggle.setContentDescription(title);
+        toggle.setOnCheckedChangeListener(onChecked);
+        row.addView(toggle);
+        row.setOnClickListener(v -> toggle.toggle());
+        parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return toggle;
     }
 
     static TextView pill(Activity a, CharSequence label, boolean accentTone) {

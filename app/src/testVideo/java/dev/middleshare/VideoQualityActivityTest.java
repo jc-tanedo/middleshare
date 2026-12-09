@@ -5,6 +5,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Intent;
 import android.os.Looper;
+import android.widget.Button;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
@@ -240,6 +241,71 @@ public class VideoQualityActivityTest {
                             .getNextStartedActivity()
                             .getComponent()
                             .getClassName());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void audioOnlyPresetSkipsFormatLookupAndUpdatesDownloadLabel() {
+        AtomicInteger loads = new AtomicInteger();
+        VideoQualityActivity.setLookupFactoryForTest(
+                (context, link) -> {
+                    loads.incrementAndGet();
+                    return new VideoExtractor.FormatLookup(
+                            () -> VideoFormat.parse(VideoFormatsTest.METADATA),
+                            () -> {},
+                            Runnable::run,
+                            Runnable::run);
+                });
+        var controller =
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.BEST))
+                        .setup();
+        try {
+            VideoQualityActivity activity = controller.get();
+            RadioButton custom = activity.findViewById(R.id.video_custom);
+            RadioGroup group = (RadioGroup) custom.getParent();
+            RadioButton audioButton = null;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                RadioButton candidate = (RadioButton) group.getChildAt(i);
+                if (candidate.getTag() == VideoQuality.AUDIO) {
+                    audioButton = candidate;
+                    break;
+                }
+            }
+            assertNotNull(audioButton);
+            audioButton.performClick();
+            assertEquals(0, loads.get());
+            Button download = activity.findViewById(R.id.video_download);
+            assertTrue(download.isEnabled());
+            assertEquals(activity.getString(R.string.download_audio), download.getText().toString());
+            download.performClick();
+            Intent next = shadowOf(activity).getNextStartedActivity();
+            assertNotNull(next);
+            assertEquals("AUDIO", next.getStringExtra(VideoAddon.QUALITY));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void shareCleanLinkButtonDispatchesSanitizedUrlAndFinishes() {
+        Intent trackingIntent =
+                new Intent(RuntimeEnvironment.getApplication(), VideoQualityActivity.class)
+                        .putExtra(Intent.EXTRA_TEXT, "https://youtu.be/abc?si=track&t=42")
+                        .putExtra(VideoAddon.QUALITY, VideoQuality.BEST.name());
+        var controller =
+                Robolectric.buildActivity(VideoQualityActivity.class, trackingIntent).setup();
+        try {
+            VideoQualityActivity activity = controller.get();
+            activity.findViewById(R.id.video_share_clean_link).performClick();
+            Intent chooser = shadowOf(activity).getNextStartedActivity();
+            assertNotNull(chooser);
+            assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+            Intent inner = chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+            assertNotNull(inner);
+            assertEquals("https://youtu.be/abc?t=42", inner.getStringExtra(Intent.EXTRA_TEXT));
+            assertTrue(activity.isFinishing());
         } finally {
             controller.pause().stop().destroy();
         }

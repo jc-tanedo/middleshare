@@ -159,4 +159,28 @@ public class VideoAddonTest {
             controller.pause().stop().destroy();
         }
     }
+
+    @Test
+    public void missingAddonOffersCleanLinkFallbackWithoutInstallingAddon() {
+        Intent incoming =
+                new Intent(context, ShareActivity.class)
+                        .setAction(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "https://youtu.be/abc?si=track&t=42");
+        var controller = Robolectric.buildActivity(ShareActivity.class, incoming).setup();
+        try {
+            var clean = controller.get().findViewById(R.id.share_clean_link);
+            assertNotNull(clean);
+            clean.performClick();
+            Intent chooser = shadowOf(controller.get()).getNextStartedActivity();
+            assertNotNull(chooser);
+            assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+            Intent inner = chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+            assertNotNull(inner);
+            assertEquals("https://youtu.be/abc?t=42", inner.getStringExtra(Intent.EXTRA_TEXT));
+            assertTrue(controller.get().isFinishing());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
 }

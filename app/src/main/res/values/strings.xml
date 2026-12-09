@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">MiddleShare</string>
-    <string name="processor_rule">WebP  →  %1$s</string>
+    <string name="processor_rule">WebP/HEIC/AVIF  →  %1$s</string>
     <string name="try_image">Try it with an image</string>
     <string name="cancel">Cancel</string>
     <string name="video_releases">Get video add-on · Releases</string>
@@ -49,9 +49,12 @@
     <string name="section_addon">Video add-on</string>
     <string name="section_app">App &amp; info</string>
     <string name="format_title">Shared images</string>
-    <string name="format_subtitle">Convert WebP images into a format any destination app accepts.</string>
+    <string name="format_subtitle">Convert WebP, HEIC, or AVIF images into a format any destination app accepts.</string>
     <string name="format_jpeg">JPEG</string>
     <string name="format_png">PNG</string>
+    <string name="image_quality_title">Image quality &amp; size</string>
+    <string name="strip_metadata_title">Strip photo metadata</string>
+    <string name="strip_metadata_subtitle">Remove EXIF camera &amp; location tags from shared photos (increases size control via re-encoding).</string>
     <string name="default_video_quality">Default video quality</string>
     <string name="site_overrides_title">Per-site quality overrides</string>
     <string name="site_overrides_none">No custom site rules</string>
@@ -70,4 +73,15 @@
     <string name="help_details">Share an image or link → MiddleShare → pick your destination app.\n\nImages convert on your device; other formats pass through unchanged. Video links download without signing in or sending cookies. Staged files auto-clean after 24 hours.</string>
     <string name="sending_to">Sending to %1$s</string>
     <string name="image_picker_unavailable">No image picker is available on this device.</string>
+    <string name="paste_link">Paste video link</string>
+    <string name="paste_link_title">Paste video link</string>
+    <string name="paste_link_hint">https://…</string>
+    <string name="continue_action">Continue</string>
+    <string name="share_clean_link">Share clean link</string>
+    <string name="no_share_app">No app is available to receive this link.</string>
+    <string name="save_image">Save converted image</string>
+    <string name="transfer_save">Save to device</string>
+    <string name="saved_to_device">Saved to %1$s</string>
+    <string name="saved_generic">Saved to device</string>
+    <string name="save_failed">Couldn’t save this file to your device.</string>
 </resources>

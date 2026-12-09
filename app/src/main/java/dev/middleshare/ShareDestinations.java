@@ -107,10 +107,12 @@ final class ShareDestinations {
                     "image/webp",
                     "video/*",
                     "video/mp4",
-                    "video/webm"
+                    "video/webm",
+                    "audio/*",
+                    "audio/mp4"
                 }) {
             for (String action : new String[] {Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE}) {
-                if (mime.startsWith("video/") && Intent.ACTION_SEND_MULTIPLE.equals(action))
+                if (!mime.startsWith("image/") && Intent.ACTION_SEND_MULTIPLE.equals(action))
                     continue;
                 for (boolean content : new boolean[] {false, true}) {
                     Intent query = new Intent(action);

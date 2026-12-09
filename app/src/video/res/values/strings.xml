@@ -1,5 +1,6 @@
 <resources>
     <string name="download_video">Download video</string>
+    <string name="download_audio">Download audio</string>
     <string name="video_format_hint">Choose a format. Video-only formats are paired with available audio; shown video sizes exclude that audio.</string>
     <string name="video_format_loading">Loading available formats…</string>
     <string name="video_preset_hint">No format lookup is needed for this preset.</string>

@@ -113,8 +113,16 @@ final class ShareSheetUi {
 
     void showAddonPrompt(
             Activity activity, View.OnClickListener onRetry) {
+        showAddonPrompt(activity, onRetry, null);
+    }
+
+    void showAddonPrompt(
+            Activity activity,
+            View.OnClickListener onRetry,
+            View.OnClickListener onShareCleanLink) {
         page.removeAllViews();
         page.addView(Ui.text(activity, "Video add-on needed", 28, Ui.INK, true));
+        Ui.gap(activity, page, 12);
         page.addView(
                 Ui.text(
                         activity,
@@ -123,10 +131,18 @@ final class ShareSheetUi {
                         16,
                         Ui.MUTED,
                         false));
+        Ui.gap(activity, page, 20);
         Button retry = Ui.button(activity, R.string.try_again, true);
         retry.setId(R.id.video_retry);
         retry.setOnClickListener(onRetry);
-        page.addView(retry);
+        page.addView(retry, new LinearLayout.LayoutParams(-1, -2));
+        if (onShareCleanLink != null) {
+            Ui.gap(activity, page, 8);
+            Button clean = Ui.button(activity, R.string.share_clean_link, false);
+            clean.setId(R.id.share_clean_link);
+            clean.setOnClickListener(onShareCleanLink);
+            page.addView(clean, new LinearLayout.LayoutParams(-1, -2));
+        }
     }
 
     boolean isShowingError() {
@@ -134,6 +150,15 @@ final class ShareSheetUi {
     }
 
     void showError(Activity activity, String message, View.OnClickListener onClose) {
+        showError(activity, message, onClose, null, null);
+    }
+
+    void showError(
+            Activity activity,
+            String message,
+            View.OnClickListener onClose,
+            View.OnClickListener onRetry,
+            View.OnClickListener onShareCleanLink) {
         if (showingError) return;
         showingError = true;
         page.removeAllViews();
@@ -141,6 +166,20 @@ final class ShareSheetUi {
         Ui.gap(activity, page, 16);
         page.addView(Ui.text(activity, message, 16, Ui.MUTED, false));
         Ui.gap(activity, page, 24);
+        if (onRetry != null) {
+            Button retry = Ui.button(activity, R.string.try_again, true);
+            retry.setId(R.id.video_retry);
+            retry.setOnClickListener(onRetry);
+            page.addView(retry, new LinearLayout.LayoutParams(-1, -2));
+            Ui.gap(activity, page, 8);
+        }
+        if (onShareCleanLink != null) {
+            Button clean = Ui.button(activity, R.string.share_clean_link, false);
+            clean.setId(R.id.share_clean_link);
+            clean.setOnClickListener(onShareCleanLink);
+            page.addView(clean, new LinearLayout.LayoutParams(-1, -2));
+            Ui.gap(activity, page, 8);
+        }
         Button close = Ui.button(activity, R.string.close, false);
         close.setOnClickListener(onClose);
         page.addView(close, new LinearLayout.LayoutParams(-1, -2));

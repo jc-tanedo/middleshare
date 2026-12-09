@@ -264,7 +264,19 @@ final class ShareRouter {
         uris.add((Uri) value);
     }
 
-    private static String parseVideoLink(CharSequence text) throws IOException {
+    static String extractVideoLinkOrNull(CharSequence text) {
+        if (text == null) return null;
+        try {
+            return parseVideoLink(text);
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    static String parseVideoLink(CharSequence text) throws IOException {
+        if (text == null) {
+            throw new IOException("No video link was found. Share an HTTP or HTTPS link.");
+        }
         if (text.length() > MAX_TEXT_LENGTH) {
             throw new IOException("This shared text is too long. Share one video link.");
         }

@@ -128,7 +128,13 @@ final class VideoExtractor {
                 request.addOption("-f", spec.quality.selector(spec.customFormatId, spec.needsAudio));
                 if (spec.quality.sort() != null) request.addOption("-S", spec.quality.sort());
             }
-            request.addOption("--merge-output-format", "mp4/mkv");
+            if (spec.quality.isAudioOnly()) {
+                request.addOption("-x");
+                request.addOption("--audio-format", "m4a");
+                request.addOption("--audio-quality", "0");
+            } else {
+                request.addOption("--merge-output-format", "mp4/mkv");
+            }
             request.addOption("-o", new File(spec.workDir, "video.%(ext)s").getAbsolutePath());
             return request;
         }
@@ -433,7 +439,7 @@ final class VideoExtractor {
                 work.listFiles(
                         (dir, name) ->
                                 name.startsWith("video.")
-                                        && MediaCache.mimeForVideo(name) != null);
+                                        && MediaCache.mimeForDownload(name) != null);
         if (files == null || files.length != 1)
             throw new DomainException(
                     "No single video was produced. This link may not contain a supported video, or"
@@ -442,7 +448,7 @@ final class VideoExtractor {
         if (!file.isFile() || file.length() == 0 || file.length() > MAX_VIDEO_BYTES)
             throw new DomainException("The downloaded video is empty or exceeds the 256 MB limit.");
         String extension = "." + MediaCache.extensionOf(file.getName());
-        String mime = MediaCache.mimeForVideo(file.getName());
+        String mime = MediaCache.mimeForDownload(file.getName());
         return MediaCache.stageFile(context, file, extension, mime);
     }
 

@@ -26,6 +26,21 @@ final class Settings {
         }
     }
 
+    enum ImageQuality {
+        HIGH("High · 92%", JPEG_QUALITY, 0),
+        BALANCED("Balanced · 82% · max 2048px", 82, 2048),
+        COMPACT("Compact · 72% · max 1280px", 72, 1280);
+        final String label;
+        final int jpegQuality;
+        final int maxDimension;
+
+        ImageQuality(String label, int jpegQuality, int maxDimension) {
+            this.label = label;
+            this.jpegQuality = jpegQuality;
+            this.maxDimension = maxDimension;
+        }
+    }
+
     enum Theme {
         SYSTEM,
         LIGHT,
@@ -115,6 +130,27 @@ final class Settings {
 
     static void setFormat(Context context, Format format) {
         prefs(context).edit().putString("format", format.name()).apply();
+    }
+
+    static ImageQuality getImageQuality(Context context) {
+        String value = prefs(context).getString("image_quality", ImageQuality.HIGH.name());
+        try {
+            return ImageQuality.valueOf(value);
+        } catch (IllegalArgumentException | NullPointerException ignored) {
+            return ImageQuality.HIGH;
+        }
+    }
+
+    static void setImageQuality(Context context, ImageQuality quality) {
+        prefs(context).edit().putString("image_quality", quality.name()).apply();
+    }
+
+    static boolean isStripMetadata(Context context) {
+        return prefs(context).getBoolean("strip_metadata", false);
+    }
+
+    static void setStripMetadata(Context context, boolean strip) {
+        prefs(context).edit().putBoolean("strip_metadata", strip).apply();
     }
 
     static ComponentName getFavorite(Context context) {

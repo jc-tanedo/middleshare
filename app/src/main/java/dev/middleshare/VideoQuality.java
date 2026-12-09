@@ -6,6 +6,7 @@ enum VideoQuality {
     MOBILE("Mobile · up to 480p", 480),
     STANDARD("Standard · up to 1080p", 1080),
     FULL("Full · best available", 0),
+    AUDIO("Audio only · M4A", 0),
     CUSTOM("Custom · choose for each link", 0);
     final String label;
     final int height;
@@ -13,6 +14,10 @@ enum VideoQuality {
     VideoQuality(String label, int height) {
         this.label = label;
         this.height = height;
+    }
+
+    boolean isAudioOnly() {
+        return this == AUDIO;
     }
 
     static VideoQuality parse(String value) {
@@ -28,6 +33,7 @@ enum VideoQuality {
     }
 
     String selector(String id, boolean needsAudio) {
+        if (this == AUDIO) return "ba[ext=m4a]/ba/b";
         if (this == CUSTOM) {
             if (!isValidFormatId(id))
                 throw new IllegalArgumentException("Choose a video format before downloading.");
@@ -39,6 +45,7 @@ enum VideoQuality {
 
     String sort() {
         if (this == BEST) return null;
+        if (this == AUDIO) return "acodec:aac,ext:m4a";
         return (height == 0 ? "res," : "res:" + height + ",")
                 + "vcodec:h264,acodec:aac,ext:mp4:m4a";
     }

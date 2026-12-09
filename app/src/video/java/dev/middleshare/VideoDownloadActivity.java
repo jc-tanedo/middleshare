@@ -1,24 +1,34 @@
 package dev.middleshare;
 
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.widget.Toast;
 
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Private Share Entry shell for confirmed or resumed video Transfers. */
 public class VideoDownloadActivity extends SheetActivity
         implements TransferCoordinator.Observer {
     private static final int REQUEST_SHARE = 20;
+    private static final int REQUEST_CREATE_DOCUMENT = 21;
     private static final int REQUEST_NOTIFICATIONS = 43;
 
     static final String TRANSFER = ShareIdentity.EXTRA_TRANSFER;
     static final String OPEN = "dev.middleshare.TRANSFER_OPEN";
     static final String SEND_READY = "dev.middleshare.TRANSFER_SEND";
+    static final String SAVE_READY = "dev.middleshare.TRANSFER_SAVE";
 
     private ShareSheetUi ui;
     private String transferId;
     private ComponentName destination;
+    private SharedFile pendingSaveFile;
+    private ExecutorService ioExecutor;
     private boolean resumed;
     private boolean sharing;
 
@@ -31,6 +41,21 @@ public class VideoDownloadActivity extends SheetActivity
             return;
         }
         TransferCoordinator coordinator = TransferCoordinator.shared(this);
+        if (SAVE_READY.equals(getIntent().getAction())) {
+            transferId = getIntent().getStringExtra(TRANSFER);
+            TransferSnapshot ready = transferId == null ? null : coordinator.find(transferId);
+            if (ready == null || !ready.ready()) {
+                ui.showError(
+                        this,
+                        ready != null && ready.error != null
+                                ? ready.error
+                                : getString(R.string.transfer_missing),
+                        v -> cancelShare());
+                return;
+            }
+            saveReadyFile(ready.outputs.get(0));
+            return;
+        }
         if (state != null && state.getString(TRANSFER) != null) {
             transferId = state.getString(TRANSFER);
             TransferSnapshot saved = coordinator.find(transferId);
@@ -150,7 +175,13 @@ public class VideoDownloadActivity extends SheetActivity
         ui.setProgress(snapshot.ready() ? 100 : snapshot.progressPercent, determinate);
         if (!snapshot.completed() || !resumed || isFinishing() || sharing) return;
         if (snapshot.error != null) {
-            ui.showError(this, snapshot.error, v -> cancelShare());
+            TransferCoordinator coordinator = TransferCoordinator.shared(this);
+            String sourceUrl = coordinator.sourceUrlFor(transferId);
+            android.view.View.OnClickListener onRetry =
+                    snapshot.canRetry ? v -> retryTransfer(coordinator) : null;
+            android.view.View.OnClickListener onClean =
+                    sourceUrl == null ? null : v -> shareCleanLink(sourceUrl);
+            ui.showError(this, snapshot.error, v -> cancelShare(), onRetry, onClean);
             return;
         }
         if (snapshot.outputs.isEmpty()) {
@@ -191,9 +222,133 @@ public class VideoDownloadActivity extends SheetActivity
         finish();
     }
 
+    private void retryTransfer(TransferCoordinator coordinator) {
+        try {
+            TransferSnapshot restarted = coordinator.retry(transferId);
+            startForegroundService(
+                    new Intent(this, VideoDownloadService.class)
+                            .setAction(VideoDownloadService.START)
+                            .putExtra(TRANSFER, restarted.id));
+            startActivity(
+                    new Intent(this, VideoDownloadActivity.class)
+                            .setAction(OPEN)
+                            .putExtra(TRANSFER, restarted.id));
+            finish();
+        } catch (IOException | RuntimeException error) {
+            Toast.makeText(
+                            this,
+                            error.getMessage() == null
+                                    ? getString(R.string.transfer_interrupted)
+                                    : error.getMessage(),
+                            Toast.LENGTH_LONG)
+                    .show();
+            finish();
+        }
+    }
+
+    private void shareCleanLink(String sourceUrl) {
+        if (!OutgoingShareDispatcher.dispatchText(this, LinkCleaner.clean(sourceUrl), 0)) {
+            Toast.makeText(this, R.string.no_share_app, Toast.LENGTH_LONG).show();
+        }
+        finish();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_SHARE) finish();
+        if (requestCode == REQUEST_SHARE) {
+            finish();
+        } else if (requestCode == REQUEST_CREATE_DOCUMENT) {
+            SharedFile file = pendingSaveFile;
+            pendingSaveFile = null;
+            Uri targetUri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            if (file == null || targetUri == null) {
+                finish();
+                return;
+            }
+            var app = getApplicationContext();
+            ensureIoExecutor()
+                    .execute(
+                            () -> {
+                                try {
+                                    DeviceSaver.copyToUri(app, file, targetUri);
+                                    runOnUiThread(
+                                            () -> {
+                                                Toast.makeText(
+                                                                this,
+                                                                R.string.saved_generic,
+                                                                Toast.LENGTH_LONG)
+                                                        .show();
+                                                finish();
+                                            });
+                                } catch (IOException error) {
+                                    runOnUiThread(
+                                            () -> {
+                                                Toast.makeText(
+                                                                this,
+                                                                R.string.save_failed,
+                                                                Toast.LENGTH_LONG)
+                                                        .show();
+                                                finish();
+                                            });
+                                }
+                            });
+        }
+    }
+
+    private ExecutorService ensureIoExecutor() {
+        if (ioExecutor == null) ioExecutor = Executors.newSingleThreadExecutor();
+        return ioExecutor;
+    }
+
+    private void saveReadyFile(SharedFile file) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            var app = getApplicationContext();
+            ensureIoExecutor()
+                    .execute(
+                            () -> {
+                                try {
+                                    String folder = DeviceSaver.save(app, file);
+                                    runOnUiThread(
+                                            () -> {
+                                                Toast.makeText(
+                                                                this,
+                                                                getString(
+                                                                        R.string.saved_to_device,
+                                                                        folder),
+                                                                Toast.LENGTH_LONG)
+                                                        .show();
+                                                finish();
+                                            });
+                                } catch (IOException error) {
+                                    runOnUiThread(
+                                            () -> {
+                                                Toast.makeText(
+                                                                this,
+                                                                R.string.save_failed,
+                                                                Toast.LENGTH_LONG)
+                                                        .show();
+                                                finish();
+                                            });
+                                }
+                            });
+            return;
+        }
+        pendingSaveFile = file;
+        try {
+            startActivityForResult(
+                    DeviceSaver.createDocumentIntent(file, System.currentTimeMillis()),
+                    REQUEST_CREATE_DOCUMENT);
+        } catch (ActivityNotFoundException error) {
+            pendingSaveFile = null;
+            Toast.makeText(this, R.string.save_failed, Toast.LENGTH_LONG).show();
+            finish();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (ioExecutor != null) ioExecutor.shutdownNow();
+        super.onDestroy();
     }
 }
