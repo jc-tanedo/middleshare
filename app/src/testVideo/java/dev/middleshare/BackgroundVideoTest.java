@@ -531,4 +531,101 @@ public class BackgroundVideoTest {
         assertNotNull(payload.getClipData());
         assertTrue((payload.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
     }
+
+    @Test
+    public void servicePromotesQueuedTransferInForegroundAndStopsOnlyWhenQueueEmpties()
+            throws Exception {
+        CountDownLatch gate1 = new CountDownLatch(1);
+        CountDownLatch gate2 = new CountDownLatch(1);
+        VideoExtractor.Runtime queuedRuntime =
+                new VideoExtractor.Runtime() {
+                    @Override
+                    public void init() {}
+
+                    @Override
+                    public void download(
+                            VideoExtractor.DownloadSpec spec,
+                            String id,
+                            VideoExtractor.ProgressListener p)
+                            throws Exception {
+                        if (spec.url.endsWith("/1")) gate1.await();
+                        else gate2.await();
+                        Files.write(
+                                new File(spec.workDir, "video.mp4").toPath(),
+                                new byte[] {1, 2, 3});
+                    }
+
+                    @Override
+                    public String inspectFormats(String url, String id) {
+                        return null;
+                    }
+
+                    @Override
+                    public void cancel(String id) {
+                        gate1.countDown();
+                        gate2.countDown();
+                    }
+                };
+        TransferCoordinator coord =
+                new TransferCoordinator(
+                        context,
+                        storeDir,
+                        () ->
+                                new VideoExtractor(
+                                        context,
+                                        queuedRuntime,
+                                        elapsedMs::get,
+                                        path -> 2L * 1024 * 1024 * 1024,
+                                        url -> url,
+                                        10L),
+                        elapsedMs::get,
+                        System::currentTimeMillis,
+                        worker,
+                        command -> new android.os.Handler(Looper.getMainLooper()).post(command),
+                        TransferCoordinator.androidNotificationSink(context));
+        TransferCoordinator.setSharedForTests(coord);
+
+        TransferSnapshot first =
+                coord.start("https://example.org/1", VideoQuality.BEST, null, false, TARGET);
+        TransferSnapshot second =
+                coord.start("https://example.org/2", VideoQuality.BEST, null, false, TARGET);
+        assertEquals(TransferSnapshot.State.RUNNING, first.state);
+        assertEquals(TransferSnapshot.State.QUEUED, second.state);
+
+        Notification queuedNotif = VideoNotifications.notification(context, second);
+        assertEquals(
+                context.getString(R.string.transfer_queued_title),
+                queuedNotif.extras.getString(Notification.EXTRA_TITLE));
+        assertTrue(queuedNotif.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE));
+        assertEquals(1, queuedNotif.actions.length);
+
+        var serviceController = Robolectric.buildService(VideoDownloadService.class).create();
+        var service = serviceController.get();
+        try {
+            service.onStartCommand(
+                    new Intent(context, VideoDownloadService.class)
+                            .setAction(VideoDownloadService.START)
+                            .putExtra(VideoDownloadActivity.TRANSFER, first.id),
+                    0,
+                    1);
+            service.onStartCommand(
+                    new Intent(context, VideoDownloadService.class)
+                            .setAction(VideoDownloadService.START)
+                            .putExtra(VideoDownloadActivity.TRANSFER, second.id),
+                    0,
+                    2);
+
+            gate1.countDown();
+            awaitCompletion(coord, first.id);
+            assertFalse(shadowOf(service).isStoppedBySelf());
+
+            gate2.countDown();
+            awaitCompletion(coord, second.id);
+            assertTrue(shadowOf(service).isStoppedBySelf());
+        } finally {
+            coord.discard(first.id);
+            coord.discard(second.id);
+            serviceController.destroy();
+        }
+    }
 }

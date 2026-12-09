@@ -1,9 +1,9 @@
-${prerelease_notice}MiddleShare ${version} adds paste-link and clean-URL sharing, HEIC/AVIF conversion, optional EXIF metadata removal with image quality presets, audio-only M4A downloads, Save to device, and richer transfer cards with in-session retry.
+${prerelease_notice}MiddleShare ${version} adds queued downloads, favorite share shortcuts, animated WebP conversion, and per-site sharing preferences.
 
-- **Paste links & clean URL sharing:** Home-screen **Paste video link** with clipboard pre-fill on tap, plus offline **Share clean link** tracking-parameter removal across the paste dialog, missing-add-on prompt, video quality sheet, and download error sheet.
-- **HEIC/AVIF, EXIF removal, image quality & resizing:** Automatic HEIC/AVIF conversion alongside WebP, optional **Strip photo metadata**, **Image quality & size** presets (`High`, `Balanced`, `Compact`), and graceful downscaling within the safe pixel budget.
-- **Audio-only downloads & Save to device:** New **Audio only · M4A** preset (`audio/mp4`) and permission-free **Save to device** for converted images (`Pictures/MiddleShare`) and downloaded video/audio (`Movies/MiddleShare`, `Music/MiddleShare`).
-- **Richer downloads & one-tap retry:** Transfer cards and notifications display file size, media type, and in-session source host, with one-tap **Try again** retry on errors while keeping source URLs/hosts strictly in memory (never written to disk).
+- Queue up to five downloads, including the one running. Waiting downloads start in the order you added them.
+- Save up to four favorite destinations and share to them from the Android share sheet.
+- Preserve animated WebP images as GIFs offline. You can turn animation off in Settings. Images beyond the conversion limits fall back to a still image.
+- Remember a download preset for a site or select **Clean link only** to share its cleaned links offline.
 
 Install **middleshare-${version}.apk** for lightweight, offline image conversion and clean-link sharing.
 

@@ -285,4 +285,69 @@ public class FavoriteShareTest {
             controller.pause().stop().destroy();
         }
     }
+
+    @Test
+    public void multipleFavoritesPublishAndClearDirectShareShortcutsAndManifestMetadata()
+            throws Exception {
+        ComponentName second = new ComponentName("example.second", "example.second.Send");
+        receiver(second, Intent.ACTION_SEND, "image/png", false, "Second App");
+
+        var mainInfo =
+                context.getPackageManager()
+                        .getActivityInfo(
+                                new ComponentName(context, MainActivity.class),
+                                android.content.pm.PackageManager.GET_META_DATA);
+        assertNotNull(mainInfo.metaData);
+        assertEquals(R.xml.shortcuts, mainInfo.metaData.getInt("android.app.shortcuts"));
+
+        Settings.setFavorite(context, target);
+        var controller = Robolectric.buildActivity(MainActivity.class).setup();
+        try {
+            MainActivity activity = controller.get();
+            assertNotNull(activity.findViewById(R.id.favorites_list));
+            activity.findViewById(R.id.favorite_add).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+
+            android.widget.GridView grid =
+                    ShadowDialog.getLatestDialog().findViewById(R.id.favorite_grid);
+            assertNotNull(grid);
+            for (int i = 0; i < grid.getCount(); i++) {
+                ShareDestinations.DestinationEntry entry =
+                        (ShareDestinations.DestinationEntry) grid.getAdapter().getItem(i);
+                if (second.equals(entry.component)) {
+                    grid.performItemClick(null, i, i);
+                    shadowOf(Looper.getMainLooper()).idle();
+                    break;
+                }
+            }
+
+            assertEquals(java.util.List.of(target, second), Settings.getFavorites(context));
+            android.content.pm.ShortcutManager shortcuts =
+                    context.getSystemService(android.content.pm.ShortcutManager.class);
+            var published = shortcuts.getDynamicShortcuts();
+            assertEquals(2, published.size());
+            assertTrue(
+                    published.stream()
+                            .allMatch(
+                                    info ->
+                                            info.getCategories()
+                                                    .contains(FavoriteShortcuts.SHARE_CATEGORY)));
+            java.util.Map<String, Integer> ranks = new java.util.HashMap<>();
+            for (var info : published) ranks.put(info.getId(), info.getRank());
+            assertEquals(
+                    java.util.Map.of(
+                            FavoriteShortcuts.shortcutIdFor(target),
+                            0,
+                            FavoriteShortcuts.shortcutIdFor(second),
+                            1),
+                    ranks);
+
+            activity.findViewById(R.id.favorite_clear).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(Settings.getFavorites(context).isEmpty());
+            assertTrue(shortcuts.getDynamicShortcuts().isEmpty());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
 }

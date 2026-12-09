@@ -229,4 +229,77 @@ public class ShareRouterTest {
         assertEquals("137", startDecision.formatId);
         assertTrue(startDecision.needsAudio);
     }
+
+    @Test
+    public void coreRoutesCleanLinkOnlyHostsWithoutRequiringVideoAddon() {
+        Settings.saveSiteCleanLinkOnly(context, null, "amazon.com");
+        Intent incoming =
+                new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(
+                                Intent.EXTRA_TEXT,
+                                "https://www.amazon.com/dp/B001?tag=aff&qid=123");
+
+        var publicDecision =
+                ShareRouter.route(context, ShareRouter.Entry.PUBLIC_SHARE, incoming, false);
+        assertEquals(ShareRouter.Decision.Kind.CLEAN_LINK, publicDecision.kind);
+        assertEquals("https://www.amazon.com/dp/B001", publicDecision.videoLink);
+        assertNull(publicDecision.destination);
+
+        Settings.setFavorite(context, favorite);
+        var favoriteDecision =
+                ShareRouter.route(
+                        context, ShareRouter.Entry.CORE_FAVORITE_SHORTCUT, incoming, false);
+        assertEquals(ShareRouter.Decision.Kind.CLEAN_LINK, favoriteDecision.kind);
+        assertEquals("https://www.amazon.com/dp/B001", favoriteDecision.videoLink);
+        assertEquals(favorite, favoriteDecision.destination);
+    }
+
+    @Test
+    public void favoriteShortcutRoutesToMatchingSavedFavoriteAndRejectsForgedShortcutId() {
+        ComponentName secondary = new ComponentName("example.second", "example.second.Send");
+        Settings.setFavorite(context, favorite);
+        Settings.addFavorite(context, secondary);
+        installAddon(1);
+
+        Intent imageByShortcut =
+                new Intent(Intent.ACTION_SEND)
+                        .setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, imageUri)
+                        .putExtra(
+                                FavoriteShortcuts.EXTRA_SHORTCUT_ID,
+                                FavoriteShortcuts.shortcutIdFor(secondary));
+        var imgDecision =
+                ShareRouter.route(
+                        context, ShareRouter.Entry.CORE_FAVORITE_SHORTCUT, imageByShortcut, false);
+        assertEquals(ShareRouter.Decision.Kind.IMAGE_CONVERSION, imgDecision.kind);
+        assertEquals(secondary, imgDecision.destination);
+
+        Intent videoByShortcut =
+                new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "https://example.org/video")
+                        .putExtra(
+                                FavoriteShortcuts.EXTRA_SHORTCUT_ID,
+                                FavoriteShortcuts.shortcutIdFor(secondary));
+        var vidDecision =
+                ShareRouter.route(
+                        context, ShareRouter.Entry.CORE_FAVORITE_SHORTCUT, videoByShortcut, false);
+        assertEquals(ShareRouter.Decision.Kind.ADDON_HANDOFF, vidDecision.kind);
+        assertEquals(
+                secondary.flattenToString(),
+                vidDecision.intent.getStringExtra(VideoAddon.DESTINATION));
+
+        Intent forged =
+                new Intent(Intent.ACTION_SEND)
+                        .setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, imageUri)
+                        .putExtra(
+                                FavoriteShortcuts.EXTRA_SHORTCUT_ID,
+                                "malicious.app/malicious.Send");
+        var forgedDecision =
+                ShareRouter.route(
+                        context, ShareRouter.Entry.CORE_FAVORITE_SHORTCUT, forged, false);
+        assertEquals(favorite, forgedDecision.destination);
+    }
 }

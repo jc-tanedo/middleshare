@@ -53,6 +53,7 @@ public final class MainActivity extends ThemedActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!BuildConfig.VIDEO_TOOLS) FavoriteShortcuts.sync(this);
         if (siteOverridesRow != null) refreshSiteOverridesLabel();
         if (refreshAddon != null) refreshAddon.run();
     }
@@ -251,6 +252,17 @@ public final class MainActivity extends ThemedActivity {
                 getString(R.string.strip_metadata_subtitle),
                 Settings.isStripMetadata(this),
                 (button, checked) -> Settings.setStripMetadata(this, checked));
+
+        Ui.divider(this, media);
+
+        Ui.switchRow(
+                this,
+                media,
+                R.id.preserve_animated_webp_switch,
+                getString(R.string.preserve_animated_webp_title),
+                getString(R.string.preserve_animated_webp_subtitle),
+                Settings.isPreserveAnimatedWebp(this),
+                (button, checked) -> Settings.setPreserveAnimatedWebp(this, checked));
 
         Ui.divider(this, media);
 

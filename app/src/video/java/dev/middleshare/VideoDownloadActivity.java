@@ -169,9 +169,11 @@ public class VideoDownloadActivity extends SheetActivity
     public void onChanged(TransferSnapshot snapshot) {
         if (!snapshot.id.equals(transferId) || snapshot.removed() || ui.isShowingError()) return;
         ui.setDestination(this, snapshot.destination != null ? snapshot.destination : destination);
-        ui.progress.setText(R.string.preparing_video);
+        ui.progress.setText(
+                snapshot.queued() ? R.string.transfer_queued_title : R.string.preparing_video);
         ui.status.setText(snapshot.statusText);
-        boolean determinate = snapshot.ready() || snapshot.progressPercent > 0;
+        boolean determinate =
+                snapshot.ready() || (!snapshot.queued() && snapshot.progressPercent > 0);
         ui.setProgress(snapshot.ready() ? 100 : snapshot.progressPercent, determinate);
         if (!snapshot.completed() || !resumed || isFinishing() || sharing) return;
         if (snapshot.error != null) {

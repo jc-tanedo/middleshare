@@ -53,6 +53,13 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                                 ImageProcessor.Options.fromSettings(this));
                 ui.configureImageActions(this, v -> cancelShare());
                 break;
+            case CLEAN_LINK:
+                if (!OutgoingShareDispatcher.dispatchText(
+                        this, decision.videoLink, decision.destination, 0)) {
+                    Toast.makeText(this, R.string.no_share_app, Toast.LENGTH_LONG).show();
+                }
+                finish();
+                return;
             case ADDON_HANDOFF:
                 pendingVideoLink = decision.videoLink;
                 try {

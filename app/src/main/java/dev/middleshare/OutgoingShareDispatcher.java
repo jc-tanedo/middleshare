@@ -117,6 +117,27 @@ final class OutgoingShareDispatcher {
     }
 
     static boolean dispatchText(Activity activity, String text, int requestCode) {
+        return dispatchText(activity, text, null, requestCode);
+    }
+
+    static boolean dispatchText(
+            Activity activity, String text, ComponentName target, int requestCode) {
+        if (target != null) {
+            Intent targeted =
+                    new Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, text);
+            if (ShareDestinations.available(activity, target, targeted)) {
+                targeted.setComponent(target);
+                try {
+                    activity.startActivityForResult(targeted, requestCode);
+                    return true;
+                } catch (ActivityNotFoundException | SecurityException ignored) {
+                    /* Fall back to chooser if destination became unavailable. */
+                }
+            }
+            Toast.makeText(activity, R.string.destination_unavailable, Toast.LENGTH_LONG).show();
+        }
         try {
             activity.startActivityForResult(buildTextChooser(activity, text), requestCode);
             return true;

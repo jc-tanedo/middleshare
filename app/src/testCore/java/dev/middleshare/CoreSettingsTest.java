@@ -77,12 +77,21 @@ public class CoreSettingsTest {
             strip.performClick();
             assertTrue(Settings.isStripMetadata(activity));
 
+            MaterialSwitch animatedWebp = activity.findViewById(R.id.preserve_animated_webp_switch);
+            assertNotNull(animatedWebp);
+            assertTrue(animatedWebp.isChecked());
+            animatedWebp.performClick();
+            assertFalse(Settings.isPreserveAnimatedWebp(activity));
+
             controller.recreate();
             TextView qualitySummary = controller.get().findViewById(R.id.image_quality);
             assertEquals(Settings.ImageQuality.COMPACT.label, qualitySummary.getText().toString());
             MaterialSwitch recreatedStrip =
                     controller.get().findViewById(R.id.strip_metadata_switch);
             assertTrue(recreatedStrip.isChecked());
+            MaterialSwitch recreatedAnim =
+                    controller.get().findViewById(R.id.preserve_animated_webp_switch);
+            assertFalse(recreatedAnim.isChecked());
         } finally {
             controller.pause().stop().destroy();
         }
