@@ -15,6 +15,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import java.util.concurrent.Executors;
  */
 final class TransferCoordinator {
     static final int MAX_PENDING_TRANSFERS = 20;
+    static final int MAX_ACTIVE_TRANSFERS = 5;
     private static final long NOTIFICATION_THROTTLE_MS = 1_000L;
 
     interface Observer {
@@ -175,6 +177,8 @@ final class TransferCoordinator {
     private final Executor mainExecutor;
     private final NotificationSink notifications;
     private final Map<String, Record> records = new LinkedHashMap<>();
+    private final ArrayDeque<Record> queue = new ArrayDeque<>();
+    private Record activeRecord;
     private final Set<Observer> observers = new LinkedHashSet<>();
 
     TransferCoordinator(
@@ -206,6 +210,7 @@ final class TransferCoordinator {
         recover();
         Record created;
         TransferSnapshot initialSnapshot;
+        boolean startImmediately;
         synchronized (this) {
             long pending =
                     records.values().stream()
@@ -216,13 +221,20 @@ final class TransferCoordinator {
                             .count();
             if (pending >= MAX_PENDING_TRANSFERS)
                 throw new IOException(app.getString(R.string.transfer_pending_limit));
-            for (Record existing : records.values()) {
-                if (existing.state == TransferSnapshot.State.RUNNING)
-                    throw new IOException(app.getString(R.string.transfer_already_running));
+            long activeCount =
+                    records.values().stream()
+                            .filter(
+                                    r ->
+                                            r.state == TransferSnapshot.State.RUNNING
+                                                    || r.state == TransferSnapshot.State.QUEUED)
+                            .count();
+            if (activeCount >= MAX_ACTIVE_TRANSFERS) {
+                throw new IOException(app.getString(R.string.transfer_queue_limit));
             }
             String id = UUID.randomUUID().toString();
             int notifId = notificationId(id);
             VideoExtractor extractor = extractorFactory.create();
+            startImmediately = activeRecord == null;
             created =
                     new Record(
                             id,
@@ -234,39 +246,47 @@ final class TransferCoordinator {
                             Settings.videoHost(url),
                             customFormatId,
                             needsAudio,
-                            TransferSnapshot.State.RUNNING,
+                            startImmediately
+                                    ? TransferSnapshot.State.RUNNING
+                                    : TransferSnapshot.State.QUEUED,
                             -1,
-                            app.getString(R.string.transfer_starting),
+                            app.getString(
+                                    startImmediately
+                                            ? R.string.transfer_starting
+                                            : R.string.transfer_queued),
                             null,
                             Collections.emptyList());
             persist(created);
             records.put(id, created);
+            if (startImmediately) {
+                activeRecord = created;
+            } else {
+                queue.addLast(created);
+            }
             initialSnapshot = created.snapshot();
         }
         emitChanged(initialSnapshot);
-
-        workerExecutor.execute(() -> runExtraction(created, url, quality, customFormatId, needsAudio));
+        if (!startImmediately) {
+            notifications.publish(initialSnapshot);
+        } else {
+            workerExecutor.execute(() -> runExtraction(created));
+        }
         synchronized (this) {
             return created.snapshot();
         }
     }
 
-    private void runExtraction(
-            Record record,
-            String url,
-            VideoQuality quality,
-            String customFormatId,
-            boolean needsAudio) {
+    private void runExtraction(Record record) {
         List<SharedFile> outputs = Collections.emptyList();
         String failure = null;
         try {
             MediaCache.cleanExpired(app, wallClock.currentTimeMillis());
             SharedFile result =
                     record.extractor.download(
-                            url,
-                            quality,
-                            customFormatId,
-                            needsAudio,
+                            record.sourceUrl,
+                            record.quality,
+                            record.customFormatId,
+                            record.needsAudio,
                             (stage, percent) -> handleProgress(record, stage, percent));
             outputs = Collections.singletonList(result);
         } catch (IOException e) {
@@ -333,6 +353,8 @@ final class TransferCoordinator {
 
     private void finishExtraction(Record record, List<SharedFile> outputs, String failure) {
         TransferSnapshot snapshot;
+        Record promoted = null;
+        TransferSnapshot promotedSnapshot = null;
         synchronized (this) {
             if (record.state != TransferSnapshot.State.RUNNING) {
                 deleteOutputs(outputs);
@@ -353,9 +375,40 @@ final class TransferCoordinator {
             }
             saveQuietly(record);
             snapshot = record.snapshot();
+            if (record == activeRecord) {
+                activeRecord = null;
+                promoted = promoteNextLocked();
+                if (promoted != null) promotedSnapshot = promoted.snapshot();
+            }
         }
         emitChanged(snapshot);
         notifications.publish(snapshot);
+        if (promoted != null) {
+            emitChanged(promotedSnapshot);
+            notifications.publish(promotedSnapshot);
+            Record nextToRun = promoted;
+            workerExecutor.execute(() -> runExtraction(nextToRun));
+        }
+    }
+
+    private Record promoteNextLocked() {
+        while (!queue.isEmpty()) {
+            Record next = queue.pollFirst();
+            if (next != null && next.state == TransferSnapshot.State.QUEUED) {
+                next.state = TransferSnapshot.State.RUNNING;
+                next.progressPercent = -1;
+                next.statusText = app.getString(R.string.transfer_starting);
+                activeRecord = next;
+                return next;
+            }
+        }
+        return null;
+    }
+
+    TransferSnapshot activeTransfer() {
+        synchronized (this) {
+            return activeRecord == null ? null : activeRecord.snapshot();
+        }
     }
 
     TransferSnapshot find(String id) {
@@ -395,6 +448,7 @@ final class TransferCoordinator {
                     Record record = records.get(id);
                     if (record != null
                             && record.state != TransferSnapshot.State.RUNNING
+                            && record.state != TransferSnapshot.State.QUEUED
                             && now - savedAt > MediaCache.CACHE_LIFETIME_MS) {
                         toExpire.add(record);
                     } else {
@@ -413,10 +467,17 @@ final class TransferCoordinator {
         if (!validId(id)) return;
         TransferSnapshot snapshot;
         VideoExtractor extractorToCancel = null;
+        Record promoted = null;
+        TransferSnapshot promotedSnapshot = null;
         synchronized (this) {
             Record record = records.get(id);
-            if (record == null || record.state != TransferSnapshot.State.RUNNING) return;
+            if (record == null
+                    || (record.state != TransferSnapshot.State.RUNNING
+                            && record.state != TransferSnapshot.State.QUEUED)) {
+                return;
+            }
             extractorToCancel = record.extractor;
+            queue.remove(record);
             deleteOutputs(record.outputs);
             record.outputs = Collections.emptyList();
             record.error = message;
@@ -424,10 +485,54 @@ final class TransferCoordinator {
             record.statusText = app.getString(R.string.transfer_failed);
             saveQuietly(record);
             snapshot = record.snapshot();
+            if (record == activeRecord) {
+                activeRecord = null;
+                promoted = promoteNextLocked();
+                if (promoted != null) promotedSnapshot = promoted.snapshot();
+            }
         }
         if (extractorToCancel != null) extractorToCancel.cancel();
         emitChanged(snapshot);
         notifications.publish(snapshot);
+        if (promoted != null) {
+            emitChanged(promotedSnapshot);
+            notifications.publish(promotedSnapshot);
+            Record nextToRun = promoted;
+            workerExecutor.execute(() -> runExtraction(nextToRun));
+        }
+    }
+
+    void interruptActive(String message) {
+        List<TransferSnapshot> interruptedSnapshots = new ArrayList<>();
+        List<VideoExtractor> extractors = new ArrayList<>();
+        synchronized (this) {
+            List<Record> active = new ArrayList<>();
+            if (activeRecord != null && activeRecord.state == TransferSnapshot.State.RUNNING) {
+                active.add(activeRecord);
+            }
+            activeRecord = null;
+            while (!queue.isEmpty()) {
+                Record queued = queue.pollFirst();
+                if (queued != null && queued.state == TransferSnapshot.State.QUEUED) {
+                    active.add(queued);
+                }
+            }
+            for (Record record : active) {
+                if (record.extractor != null) extractors.add(record.extractor);
+                deleteOutputs(record.outputs);
+                record.outputs = Collections.emptyList();
+                record.error = message;
+                record.state = TransferSnapshot.State.FAILED;
+                record.statusText = app.getString(R.string.transfer_failed);
+                saveQuietly(record);
+                interruptedSnapshots.add(record.snapshot());
+            }
+        }
+        for (VideoExtractor extractor : extractors) extractor.cancel();
+        for (TransferSnapshot snapshot : interruptedSnapshots) {
+            emitChanged(snapshot);
+            notifications.publish(snapshot);
+        }
     }
 
     void markHandedOff(String id) {
@@ -460,10 +565,17 @@ final class TransferCoordinator {
                     || failed.sourceUrl == null) {
                 throw new IOException(app.getString(R.string.transfer_interrupted));
             }
-            for (Record existing : records.values()) {
-                if (!id.equals(existing.id) && existing.state == TransferSnapshot.State.RUNNING) {
-                    throw new IOException(app.getString(R.string.transfer_already_running));
-                }
+            long activeCount =
+                    records.values().stream()
+                            .filter(
+                                    r ->
+                                            !id.equals(r.id)
+                                                    && (r.state == TransferSnapshot.State.RUNNING
+                                                            || r.state
+                                                                    == TransferSnapshot.State.QUEUED))
+                            .count();
+            if (activeCount >= MAX_ACTIVE_TRANSFERS) {
+                throw new IOException(app.getString(R.string.transfer_queue_limit));
             }
             url = failed.sourceUrl;
             quality = failed.quality;
@@ -479,6 +591,8 @@ final class TransferCoordinator {
         if (!validId(id)) return;
         TransferSnapshot removedSnapshot = null;
         VideoExtractor extractorToCancel = null;
+        Record promoted = null;
+        TransferSnapshot promotedSnapshot = null;
         int notifId = notificationId(id);
         synchronized (this) {
             Record record = records.get(id);
@@ -488,6 +602,7 @@ final class TransferCoordinator {
             if (record != null) {
                 if (record.state == TransferSnapshot.State.REMOVED) return;
                 extractorToCancel = record.extractor;
+                queue.remove(record);
                 if (!keepOutputFiles) {
                     deleteOutputs(record.outputs);
                 }
@@ -496,12 +611,23 @@ final class TransferCoordinator {
                 records.remove(id);
                 notifId = record.notificationId;
                 removedSnapshot = record.snapshot();
+                if (record == activeRecord) {
+                    activeRecord = null;
+                    promoted = promoteNextLocked();
+                    if (promoted != null) promotedSnapshot = promoted.snapshot();
+                }
             }
             new AtomicFile(metadataFile(id)).delete();
         }
         if (extractorToCancel != null) extractorToCancel.cancel();
         notifications.cancel(notifId);
         if (removedSnapshot != null) emitChanged(removedSnapshot);
+        if (promoted != null) {
+            emitChanged(promotedSnapshot);
+            notifications.publish(promotedSnapshot);
+            Record nextToRun = promoted;
+            workerExecutor.execute(() -> runExtraction(nextToRun));
+        }
     }
 
     void repostReadyNotification(String id) {
@@ -548,7 +674,10 @@ final class TransferCoordinator {
                     new JSONObject()
                             .put("id", record.id)
                             .put("notification", record.notificationId)
-                            .put("complete", record.state != TransferSnapshot.State.RUNNING)
+                            .put(
+                                    "complete",
+                                    record.state != TransferSnapshot.State.RUNNING
+                                            && record.state != TransferSnapshot.State.QUEUED)
                             .put(
                                     "favorite",
                                     record.destination == null

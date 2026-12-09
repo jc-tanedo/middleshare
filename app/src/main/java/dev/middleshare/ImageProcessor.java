@@ -29,25 +29,36 @@ final class ImageProcessor {
         final Settings.Format format;
         final Settings.ImageQuality quality;
         final boolean stripMetadata;
+        final boolean preserveAnimatedWebp;
 
         Options(
                 Settings.Format format,
                 Settings.ImageQuality quality,
                 boolean stripMetadata) {
+            this(format, quality, stripMetadata, true);
+        }
+
+        Options(
+                Settings.Format format,
+                Settings.ImageQuality quality,
+                boolean stripMetadata,
+                boolean preserveAnimatedWebp) {
             this.format = format;
             this.quality = quality;
             this.stripMetadata = stripMetadata;
+            this.preserveAnimatedWebp = preserveAnimatedWebp;
         }
 
         static Options defaults(Settings.Format format) {
-            return new Options(format, Settings.ImageQuality.HIGH, false);
+            return new Options(format, Settings.ImageQuality.HIGH, false, true);
         }
 
         static Options fromSettings(Context context) {
             return new Options(
                     Settings.getFormat(context),
                     Settings.getImageQuality(context),
-                    Settings.isStripMetadata(context));
+                    Settings.isStripMetadata(context),
+                    Settings.isPreserveAnimatedWebp(context));
         }
     }
 
@@ -87,36 +98,43 @@ final class ImageProcessor {
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outMimeType == null) {
                 throw new IOException("This file is not a supported image, or it is damaged.");
             }
-            boolean convertible = isWebp(input) || isHeifOrAvif(input);
-            boolean isGif = "image/gif".equals(bounds.outMimeType);
-            boolean isJpeg = "image/jpeg".equals(bounds.outMimeType);
-            boolean exceedsMaxDim =
-                    options.quality.maxDimension > 0
-                            && Math.max(bounds.outWidth, bounds.outHeight)
-                                    > options.quality.maxDimension;
-            boolean reencode =
-                    convertible
-                            || (!isGif
-                                    && (options.stripMetadata
-                                            || exceedsMaxDim
-                                            || (isJpeg
-                                                    && options.quality
-                                                            != Settings.ImageQuality.HIGH)));
-
-            SharedFile staged;
-            if (reencode) {
-                Settings.Format targetFormat =
+            boolean webp = isWebp(input);
+            SharedFile staged = null;
+            if (webp && options.preserveAnimatedWebp && AnimatedWebpDecoder.isAnimatedWebp(input)) {
+                staged = tryConvertAnimatedWebp(context, input, options);
+                if (staged != null) output = staged.file;
+            }
+            if (staged == null) {
+                boolean convertible = webp || isHeifOrAvif(input);
+                boolean isGif = "image/gif".equals(bounds.outMimeType);
+                boolean isJpeg = "image/jpeg".equals(bounds.outMimeType);
+                boolean exceedsMaxDim =
+                        options.quality.maxDimension > 0
+                                && Math.max(bounds.outWidth, bounds.outHeight)
+                                        > options.quality.maxDimension;
+                boolean reencode =
                         convertible
-                                ? options.format
-                                : (isJpeg ? Settings.Format.JPEG : Settings.Format.PNG);
-                output = MediaCache.newOutputFile(context, targetFormat.extension);
-                convert(input, output, targetFormat, options.quality);
-                staged = new SharedFile(context, output, targetFormat.mime);
-            } else {
-                String mime = bounds.outMimeType;
-                String extension = MediaCache.extensionForImageMime(mime);
-                staged = MediaCache.stageFile(context, input, extension, mime);
-                output = staged.file;
+                                || (!isGif
+                                        && (options.stripMetadata
+                                                || exceedsMaxDim
+                                                || (isJpeg
+                                                        && options.quality
+                                                                != Settings.ImageQuality.HIGH)));
+
+                if (reencode) {
+                    Settings.Format targetFormat =
+                            convertible
+                                    ? options.format
+                                    : (isJpeg ? Settings.Format.JPEG : Settings.Format.PNG);
+                    output = MediaCache.newOutputFile(context, targetFormat.extension);
+                    convert(input, output, targetFormat, options.quality);
+                    staged = new SharedFile(context, output, targetFormat.mime);
+                } else {
+                    String mime = bounds.outMimeType;
+                    String extension = MediaCache.extensionForImageMime(mime);
+                    staged = MediaCache.stageFile(context, input, extension, mime);
+                    output = staged.file;
+                }
             }
             checkCancelled();
             complete = true;
@@ -124,6 +142,35 @@ final class ImageProcessor {
         } finally {
             input.delete();
             if (!complete && output != null) output.delete();
+        }
+    }
+
+    private static SharedFile tryConvertAnimatedWebp(
+            Context context, File input, Options options) throws IOException {
+        int maxDim = AnimatedWebpDecoder.MAX_GIF_DIMENSION;
+        if (options.quality == Settings.ImageQuality.COMPACT) maxDim = 480;
+        File gifOutput = null;
+        AnimatedWebpDecoder.Animation animation = null;
+        try {
+            animation = AnimatedWebpDecoder.decode(input, maxDim);
+            if (animation.frames.size() < 2) return null;
+            gifOutput = MediaCache.newOutputFile(context, ".gif");
+            GifEncoder.encode(animation, gifOutput);
+            if (!gifOutput.isFile()
+                    || gifOutput.length() == 0
+                    || gifOutput.length() > GifEncoder.MAX_OUTPUT_BYTES) {
+                gifOutput.delete();
+                return null;
+            }
+            return new SharedFile(context, gifOutput, "image/gif");
+        } catch (InterruptedIOException cancelled) {
+            if (gifOutput != null) gifOutput.delete();
+            throw cancelled;
+        } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
+            if (gifOutput != null) gifOutput.delete();
+            return null;
+        } finally {
+            if (animation != null) animation.recycle();
         }
     }
 

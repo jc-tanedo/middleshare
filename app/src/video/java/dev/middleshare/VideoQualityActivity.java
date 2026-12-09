@@ -31,6 +31,7 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
     private VideoExtractor.FormatLookup lookup;
     private TextView status;
     private Spinner formats;
+    private com.google.android.material.checkbox.MaterialCheckBox rememberSite;
     private Button download;
     private String host;
     private int selectedFormat;
@@ -106,6 +107,16 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
                     public void onNothingSelected(android.widget.AdapterView<?> parent) {}
                 });
         page.addView(formats);
+        if (host != null) {
+            Ui.gap(this, page, 8);
+            rememberSite = new com.google.android.material.checkbox.MaterialCheckBox(this);
+            rememberSite.setId(R.id.video_remember_site);
+            rememberSite.setText(getString(R.string.remember_for_site, host));
+            rememberSite.setTextColor(getColor(R.color.ink));
+            rememberSite.setTextSize(14);
+            rememberSite.setChecked(false);
+            page.addView(rememberSite);
+        }
         download = Ui.button(this, R.string.download_video, true);
         download.setId(R.id.video_download);
         download.setOnClickListener(v -> download());
@@ -158,6 +169,11 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
     }
 
     private void shareCleanLink() {
+        if (rememberSite != null && rememberSite.isChecked() && host != null) {
+            sendBroadcast(
+                    SitePreferenceReceiver.saveCleanLinkIntent(host),
+                    ShareIdentity.FAVORITE_PERMISSION);
+        }
         if (!OutgoingShareDispatcher.dispatchText(this, LinkCleaner.clean(link), 0)) {
             android.widget.Toast.makeText(this, R.string.no_share_app, android.widget.Toast.LENGTH_LONG)
                     .show();
@@ -219,6 +235,14 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
                     new String[] {android.Manifest.permission.POST_NOTIFICATIONS},
                     REQUEST_NOTIFICATIONS);
             return;
+        }
+        if (rememberSite != null
+                && rememberSite.isChecked()
+                && host != null
+                && quality != VideoQuality.CUSTOM) {
+            sendBroadcast(
+                    SitePreferenceReceiver.saveQualityIntent(host, quality),
+                    ShareIdentity.FAVORITE_PERMISSION);
         }
         download.setEnabled(false);
         startActivity(next);

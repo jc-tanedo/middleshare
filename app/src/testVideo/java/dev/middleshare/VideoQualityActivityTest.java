@@ -310,4 +310,93 @@ public class VideoQualityActivityTest {
             controller.pause().stop().destroy();
         }
     }
+
+    @Test
+    public void rememberCheckboxSendsSignedPreferenceBroadcastForPresetsAndCleanLinkOnly() {
+        var controller =
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.MOBILE))
+                        .setup();
+        try {
+            VideoQualityActivity activity = controller.get();
+            com.google.android.material.checkbox.MaterialCheckBox remember =
+                    activity.findViewById(R.id.video_remember_site);
+            assertNotNull(remember);
+            assertFalse(remember.isChecked());
+            assertTrue(remember.getText().toString().contains("example.org"));
+
+            // Unchecked: no broadcast.
+            activity.findViewById(R.id.video_download).performClick();
+            assertTrue(shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().isEmpty());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+
+        // Checked + preset -> saves quality preference.
+        var presetController =
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.MOBILE))
+                        .setup();
+        try {
+            VideoQualityActivity activity = presetController.get();
+            com.google.android.material.checkbox.MaterialCheckBox remember =
+                    activity.findViewById(R.id.video_remember_site);
+            remember.setChecked(true);
+            activity.findViewById(R.id.video_download).performClick();
+            List<Intent> broadcasts =
+                    shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents();
+            assertEquals(1, broadcasts.size());
+            Intent sent = broadcasts.get(0);
+            assertEquals(SitePreferenceReceiver.ACTION_SAVE_SITE_PREFERENCE, sent.getAction());
+            assertEquals(ShareIdentity.CORE_PACKAGE, sent.getComponent().getPackageName());
+            assertEquals("example.org", sent.getStringExtra(SitePreferenceReceiver.EXTRA_HOST));
+            assertEquals("MOBILE", sent.getStringExtra(SitePreferenceReceiver.EXTRA_QUALITY));
+            assertFalse(sent.getBooleanExtra(SitePreferenceReceiver.EXTRA_CLEAN_ONLY, false));
+        } finally {
+            presetController.pause().stop().destroy();
+            shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().clear();
+        }
+
+        // Checked + Share clean link -> saves clean_only preference.
+        var cleanController =
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.BEST))
+                        .setup();
+        try {
+            VideoQualityActivity activity = cleanController.get();
+            com.google.android.material.checkbox.MaterialCheckBox remember =
+                    activity.findViewById(R.id.video_remember_site);
+            remember.setChecked(true);
+            activity.findViewById(R.id.video_share_clean_link).performClick();
+            List<Intent> broadcasts =
+                    shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents();
+            assertEquals(1, broadcasts.size());
+            Intent sent = broadcasts.get(0);
+            assertEquals("example.org", sent.getStringExtra(SitePreferenceReceiver.EXTRA_HOST));
+            assertTrue(sent.getBooleanExtra(SitePreferenceReceiver.EXTRA_CLEAN_ONLY, false));
+        } finally {
+            cleanController.pause().stop().destroy();
+            shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().clear();
+        }
+
+        // Checked + Custom -> never sends CUSTOM override broadcast.
+        VideoQualityActivity.setLookupFactoryForTest(
+                (ctx, link) ->
+                        new VideoExtractor.FormatLookup(
+                                () -> VideoFormat.parse(VideoFormatsTest.METADATA),
+                                () -> {},
+                                Runnable::run,
+                                Runnable::run));
+        var customController =
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.CUSTOM))
+                        .setup();
+        try {
+            shadowOf(Looper.getMainLooper()).idle();
+            VideoQualityActivity activity = customController.get();
+            com.google.android.material.checkbox.MaterialCheckBox remember =
+                    activity.findViewById(R.id.video_remember_site);
+            remember.setChecked(true);
+            activity.findViewById(R.id.video_download).performClick();
+            assertTrue(shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().isEmpty());
+        } finally {
+            customController.pause().stop().destroy();
+        }
+    }
 }

@@ -36,7 +36,10 @@
     <string name="favorite_title">Favorite app</string>
     <string name="favorite_description">Use MiddleShare Favorite in the share sheet to send processed files straight to your chosen app.</string>
     <string name="favorite_choose">Choose favorite app</string>
+    <string name="favorite_add">Add Direct Share shortcut</string>
     <string name="favorite_clear">Clear favorite</string>
+    <string name="shortcut_send_to">Send to %1$s</string>
+    <string name="favorite_remove_cd">Remove %1$s</string>
     <string name="favorite_none">No favorite selected</string>
     <string name="favorite_no_apps">No app is available to receive images or videos.</string>
     <string name="favorite_not_set">Choose a favorite in MiddleShare settings. Using the normal share flow for now.</string>
@@ -84,4 +87,7 @@
     <string name="saved_to_device">Saved to %1$s</string>
     <string name="saved_generic">Saved to device</string>
     <string name="save_failed">Couldn’t save this file to your device.</string>
+    <string name="site_clean_link_only">Clean link only · strip tracking</string>
+    <string name="preserve_animated_webp_title">Keep animated WebP moving</string>
+    <string name="preserve_animated_webp_subtitle">Convert animated WebP into an animated GIF instead of a still image.</string>
 </resources>

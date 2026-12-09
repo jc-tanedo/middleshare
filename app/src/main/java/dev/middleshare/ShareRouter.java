@@ -51,6 +51,7 @@ final class ShareRouter {
     static final class Decision {
         enum Kind {
             IMAGE_CONVERSION,
+            CLEAN_LINK,
             ADDON_HANDOFF,
             ADDON_INSTALL_REQUIRED,
             QUALITY_CONFIRMATION,
@@ -107,6 +108,21 @@ final class ShareRouter {
                     false,
                     destination,
                     notifyMissingFavorite,
+                    null,
+                    null);
+        }
+
+        static Decision cleanLink(String cleanedUrl, ComponentName destination) {
+            return new Decision(
+                    Kind.CLEAN_LINK,
+                    Collections.emptyList(),
+                    cleanedUrl,
+                    null,
+                    null,
+                    null,
+                    false,
+                    destination,
+                    false,
                     null,
                     null);
         }
@@ -328,26 +344,27 @@ final class ShareRouter {
                             + " again.");
         }
 
+        ComponentName favoriteDestination =
+                entry == Entry.CORE_FAVORITE_SHORTCUT
+                        ? Settings.resolveFavoriteShortcut(
+                                context, intent.getStringExtra(FavoriteShortcuts.EXTRA_SHORTCUT_ID))
+                        : null;
+
         if (payload.videoLink == null) {
-            ComponentName destination = null;
-            boolean notifyMissing = false;
-            if (entry == Entry.CORE_FAVORITE_SHORTCUT) {
-                destination = Settings.getFavorite(context);
-                notifyMissing = destination == null;
-            }
-            return Decision.imageConversion(payload.images, destination, notifyMissing);
+            boolean notifyMissing = entry == Entry.CORE_FAVORITE_SHORTCUT && favoriteDestination == null;
+            return Decision.imageConversion(payload.images, favoriteDestination, notifyMissing);
         }
 
         String link = payload.videoLink;
         if (!videoToolsEnabled) {
+            String host = Settings.videoHost(link);
+            if (Settings.isCleanLinkOnly(context, host)) {
+                return Decision.cleanLink(LinkCleaner.clean(link), favoriteDestination);
+            }
             if (!VideoAddon.available(context)) return Decision.addonInstallRequired(link);
             Intent handoff;
-            if (entry == Entry.CORE_FAVORITE_SHORTCUT) {
-                ComponentName favorite = Settings.getFavorite(context);
-                handoff =
-                        favorite == null
-                                ? VideoAddon.share(context, link)
-                                : VideoAddon.favoriteShare(context, link, favorite);
+            if (entry == Entry.CORE_FAVORITE_SHORTCUT && favoriteDestination != null) {
+                handoff = VideoAddon.favoriteShare(context, link, favoriteDestination);
             } else {
                 handoff = VideoAddon.share(context, link);
             }

@@ -4,12 +4,21 @@
     <queries>
         <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="image/*" /></intent>
         <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="video/*" /></intent>
+        <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="audio/*" /></intent>
+        <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="text/plain" /></intent>
         <intent><action android:name="android.intent.action.SEND_MULTIPLE" /><data android:mimeType="image/*" /></intent>
         <intent><action android:name="android.intent.action.SEND" /><data android:scheme="content" android:mimeType="image/*" /></intent>
         <intent><action android:name="android.intent.action.SEND" /><data android:scheme="content" android:mimeType="video/*" /></intent>
         <intent><action android:name="android.intent.action.SEND_MULTIPLE" /><data android:scheme="content" android:mimeType="image/*" /></intent>
     </queries>
     <application>
+        <activity android:name=".MainActivity">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+        <receiver
+            android:name=".SitePreferenceReceiver"
+            android:exported="true"
+            android:permission="${applicationId}.permission.SHARE_FAVORITE" />
         <activity android:name=".FavoriteShareActivity" android:label="@string/favorite_share_label" android:icon="@drawable/ic_favorite_share" android:theme="@style/ShareSheetTheme" android:exported="true" android:excludeFromRecents="true">
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="image/*" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>

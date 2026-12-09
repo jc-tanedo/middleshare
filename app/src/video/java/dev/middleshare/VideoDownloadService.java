@@ -42,53 +42,71 @@ public final class VideoDownloadService extends Service
         TransferCoordinator coordinator = TransferCoordinator.shared(this);
         if (CANCEL.equals(intent.getAction())) {
             coordinator.discard(transferId);
-            TransferSnapshot current = activeId == null ? null : coordinator.find(activeId);
-            if (current == null || current.completed()) stopSelf(lastStartId);
+            TransferSnapshot next = coordinator.activeTransfer();
+            if (next != null && !next.completed()) {
+                promoteForeground(next);
+            } else {
+                stopForegroundWork();
+            }
             return START_NOT_STICKY;
         }
-        TransferSnapshot snapshot = coordinator.find(transferId);
+        TransferSnapshot active = coordinator.activeTransfer();
+        TransferSnapshot snapshot =
+                active != null && !active.completed() ? active : coordinator.find(transferId);
         if (snapshot == null || snapshot.removed()) {
             stopSelf(lastStartId);
             return START_NOT_STICKY;
         }
-        activeId = snapshot.id;
-        Notification notification = VideoNotifications.notification(this, snapshot);
-        if (Build.VERSION.SDK_INT >= 29)
-            startForeground(
-                    snapshot.notificationId,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        else startForeground(snapshot.notificationId, notification);
-        foreground = true;
         if (!snapshot.completed()) {
-            wakeLock =
-                    getSystemService(PowerManager.class)
-                            .newWakeLock(
-                                    PowerManager.PARTIAL_WAKE_LOCK, "MiddleShare:video-download");
-            wakeLock.acquire(VideoExtractor.MAX_DURATION_MS + 60_000);
+            promoteForeground(snapshot);
         } else {
+            activeId = snapshot.id;
             onChanged(snapshot);
         }
         return START_NOT_STICKY;
     }
 
+    private void promoteForeground(TransferSnapshot snapshot) {
+        activeId = snapshot.id;
+        Notification notification = VideoNotifications.notification(this, snapshot);
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(
+                    snapshot.notificationId,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } else {
+            startForeground(snapshot.notificationId, notification);
+        }
+        foreground = true;
+        if (wakeLock == null) {
+            wakeLock =
+                    getSystemService(PowerManager.class)
+                            .newWakeLock(
+                                    PowerManager.PARTIAL_WAKE_LOCK, "MiddleShare:video-download");
+        }
+        if (!wakeLock.isHeld()) {
+            wakeLock.acquire(VideoExtractor.MAX_DURATION_MS + 60_000);
+        }
+    }
+
+    private void stopForegroundWork() {
+        if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
+        foreground = false;
+        releaseWakeLock();
+        activeId = null;
+        stopSelf(lastStartId);
+    }
+
     @Override
     public void onChanged(TransferSnapshot snapshot) {
         if (!snapshot.id.equals(activeId)) return;
-        if (snapshot.removed()) {
-            if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
-            foreground = false;
-            releaseWakeLock();
-            activeId = null;
-            stopSelf(lastStartId);
-            return;
-        }
-        if (snapshot.completed()) {
-            if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
-            foreground = false;
-            releaseWakeLock();
-            activeId = null;
-            stopSelf(lastStartId);
+        if (snapshot.removed() || snapshot.completed()) {
+            TransferSnapshot next = TransferCoordinator.shared(this).activeTransfer();
+            if (next != null && !next.completed() && !next.id.equals(activeId)) {
+                promoteForeground(next);
+                return;
+            }
+            stopForegroundWork();
         }
     }
 
@@ -99,10 +117,7 @@ public final class VideoDownloadService extends Service
 
     @Override
     public void onTimeout(int startId, int foregroundServiceType) {
-        if (activeId != null) {
-            TransferCoordinator.shared(this)
-                    .interrupt(activeId, getString(R.string.transfer_interrupted));
-        }
+        TransferCoordinator.shared(this).interruptActive(getString(R.string.transfer_interrupted));
         stopSelf(lastStartId);
     }
 
@@ -111,7 +126,7 @@ public final class VideoDownloadService extends Service
         TransferCoordinator coordinator = TransferCoordinator.shared(this);
         coordinator.forget(this);
         if (activeId != null) {
-            coordinator.interrupt(activeId, getString(R.string.transfer_interrupted));
+            coordinator.interruptActive(getString(R.string.transfer_interrupted));
         }
         releaseWakeLock();
         super.onDestroy();

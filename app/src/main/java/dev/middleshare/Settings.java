@@ -5,12 +5,17 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 final class Settings {
     static final int JPEG_QUALITY = 92;
+    static final int MAX_FAVORITES = 4;
+    private static final String KEY_FAVORITE_LEGACY = "favorite_app";
+    private static final String KEY_FAVORITES = "favorite_apps";
     private static final String HOST_QUALITY_PREFIX = "video_quality_host_";
+    private static final String HOST_CLEAN_ONLY_PREFIX = "video_clean_host_";
     private static final String LEGACY_NOTIFICATION_PREFS = "video-notifications";
     private static final String KEY_NOTIFICATION_PROMPTED = "notification_prompted";
 
@@ -68,11 +73,42 @@ final class Settings {
         prefs(context).edit().putString(HOST_QUALITY_PREFIX + host, quality.name()).apply();
     }
 
+    static boolean isCleanLinkOnly(Context context, String host) {
+        return host != null && prefs(context).getBoolean(HOST_CLEAN_ONLY_PREFIX + host, false);
+    }
+
     static String saveSiteQuality(
             Context context, String previousHost, String rawInput, VideoQuality quality) {
         if (quality == null || quality == VideoQuality.CUSTOM) {
             throw new IllegalArgumentException("Site preferences require a preset quality.");
         }
+        String host = normalizeAndValidateHost(context, rawInput);
+        SharedPreferences.Editor editor = prefs(context).edit();
+        if (previousHost != null && !previousHost.equals(host)) {
+            editor.remove(HOST_QUALITY_PREFIX + previousHost)
+                    .remove(HOST_CLEAN_ONLY_PREFIX + previousHost);
+        }
+        editor.remove(HOST_CLEAN_ONLY_PREFIX + host)
+                .putString(HOST_QUALITY_PREFIX + host, quality.name())
+                .apply();
+        return host;
+    }
+
+    static String saveSiteCleanLinkOnly(
+            Context context, String previousHost, String rawInput) {
+        String host = normalizeAndValidateHost(context, rawInput);
+        SharedPreferences.Editor editor = prefs(context).edit();
+        if (previousHost != null && !previousHost.equals(host)) {
+            editor.remove(HOST_QUALITY_PREFIX + previousHost)
+                    .remove(HOST_CLEAN_ONLY_PREFIX + previousHost);
+        }
+        editor.remove(HOST_QUALITY_PREFIX + host)
+                .putBoolean(HOST_CLEAN_ONLY_PREFIX + host, true)
+                .apply();
+        return host;
+    }
+
+    private static String normalizeAndValidateHost(Context context, String rawInput) {
         String input = rawInput == null ? "" : rawInput.trim();
         String host =
                 input.isEmpty()
@@ -81,26 +117,29 @@ final class Settings {
         if (host == null || host.isBlank() || host.indexOf('.') < 0) {
             throw new IllegalArgumentException(context.getString(R.string.invalid_domain));
         }
-        SharedPreferences.Editor editor = prefs(context).edit();
-        if (previousHost != null && !previousHost.equals(host)) {
-            editor.remove(HOST_QUALITY_PREFIX + previousHost);
-        }
-        editor.putString(HOST_QUALITY_PREFIX + host, quality.name()).apply();
         return host;
     }
 
     static List<String> videoQualityHosts(Context context) {
-        List<String> hosts = new ArrayList<>();
+        Set<String> hosts = new TreeSet<>();
         for (String key : prefs(context).getAll().keySet()) {
-            if (key.startsWith(HOST_QUALITY_PREFIX))
+            if (key.startsWith(HOST_QUALITY_PREFIX)) {
                 hosts.add(key.substring(HOST_QUALITY_PREFIX.length()));
+            } else if (key.startsWith(HOST_CLEAN_ONLY_PREFIX)) {
+                hosts.add(key.substring(HOST_CLEAN_ONLY_PREFIX.length()));
+            }
         }
-        Collections.sort(hosts);
-        return hosts;
+        return new ArrayList<>(hosts);
     }
 
     static void clearVideoQuality(Context context, String host) {
-        if (host != null) prefs(context).edit().remove(HOST_QUALITY_PREFIX + host).apply();
+        if (host != null) {
+            prefs(context)
+                    .edit()
+                    .remove(HOST_QUALITY_PREFIX + host)
+                    .remove(HOST_CLEAN_ONLY_PREFIX + host)
+                    .apply();
+        }
     }
 
     static void setVideoQuality(Context context, VideoQuality quality) {
@@ -153,15 +192,104 @@ final class Settings {
         prefs(context).edit().putBoolean("strip_metadata", strip).apply();
     }
 
+    static boolean isPreserveAnimatedWebp(Context context) {
+        return prefs(context).getBoolean("preserve_animated_webp", true);
+    }
+
+    static void setPreserveAnimatedWebp(Context context, boolean preserve) {
+        prefs(context).edit().putBoolean("preserve_animated_webp", preserve).apply();
+    }
+
     static ComponentName getFavorite(Context context) {
-        String stored = prefs(context).getString("favorite_app", null);
-        return stored == null ? null : ComponentName.unflattenFromString(stored);
+        List<ComponentName> favorites = getFavorites(context);
+        return favorites.isEmpty() ? null : favorites.get(0);
+    }
+
+    static List<ComponentName> getFavorites(Context context) {
+        SharedPreferences p = prefs(context);
+        List<ComponentName> result = new ArrayList<>();
+        if (p.contains(KEY_FAVORITES)) {
+            String raw = p.getString(KEY_FAVORITES, "[]");
+            try {
+                org.json.JSONArray array = new org.json.JSONArray(raw);
+                for (int i = 0; i < array.length() && result.size() < MAX_FAVORITES; i++) {
+                    ComponentName parsed =
+                            ComponentName.unflattenFromString(array.optString(i, ""));
+                    if (parsed != null && !result.contains(parsed)) result.add(parsed);
+                }
+                return result;
+            } catch (org.json.JSONException ignored) {
+                /* Fall back to legacy single-favorite preference if corrupt. */
+            }
+        }
+        String stored = p.getString(KEY_FAVORITE_LEGACY, null);
+        if (stored != null) {
+            ComponentName legacy = ComponentName.unflattenFromString(stored);
+            if (legacy != null) result.add(legacy);
+        }
+        return result;
     }
 
     static void setFavorite(Context context, ComponentName target) {
+        if (target == null) {
+            saveFavorites(context, java.util.Collections.emptyList());
+            return;
+        }
+        List<ComponentName> current = new ArrayList<>(getFavorites(context));
+        if (current.isEmpty()) {
+            current.add(target);
+        } else if (!target.equals(current.get(0))) {
+            current.remove(target);
+            if (current.isEmpty()) current.add(target);
+            else current.set(0, target);
+        }
+        saveFavorites(context, current);
+    }
+
+    static void addFavorite(Context context, ComponentName target) {
+        if (target == null) return;
+        List<ComponentName> current = new ArrayList<>(getFavorites(context));
+        if (current.contains(target) || current.size() >= MAX_FAVORITES) return;
+        current.add(target);
+        saveFavorites(context, current);
+    }
+
+    static void removeFavorite(Context context, ComponentName target) {
+        if (target == null) return;
+        List<ComponentName> current = new ArrayList<>(getFavorites(context));
+        if (current.remove(target)) saveFavorites(context, current);
+    }
+
+    static ComponentName resolveFavoriteShortcut(Context context, String shortcutId) {
+        List<ComponentName> favorites = getFavorites(context);
+        if (favorites.isEmpty()) return null;
+        if (shortcutId != null && !shortcutId.isEmpty()) {
+            for (ComponentName candidate : favorites) {
+                if (shortcutId.equals(FavoriteShortcuts.shortcutIdFor(candidate))) {
+                    return candidate;
+                }
+            }
+        }
+        return favorites.get(0);
+    }
+
+    private static void saveFavorites(Context context, List<ComponentName> favorites) {
+        if (favorites.isEmpty()) {
+            prefs(context)
+                    .edit()
+                    .remove(KEY_FAVORITES)
+                    .remove(KEY_FAVORITE_LEGACY)
+                    .apply();
+            return;
+        }
+        org.json.JSONArray array = new org.json.JSONArray();
+        for (int i = 0; i < favorites.size() && i < MAX_FAVORITES; i++) {
+            array.put(favorites.get(i).flattenToString());
+        }
         prefs(context)
                 .edit()
-                .putString("favorite_app", target == null ? null : target.flattenToString())
+                .putString(KEY_FAVORITES, array.toString())
+                .putString(KEY_FAVORITE_LEGACY, favorites.get(0).flattenToString())
                 .apply();
     }
 

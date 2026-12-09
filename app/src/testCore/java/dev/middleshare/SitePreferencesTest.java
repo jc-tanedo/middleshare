@@ -67,6 +67,31 @@ public class SitePreferencesTest {
             assertTrue(Settings.videoQualityHosts(activity).isEmpty());
             assertEquals(VideoQuality.BEST, Settings.getVideoQuality(activity, "example.net"));
             assertEquals(activity.getString(R.string.site_overrides_none), sites.getText().toString());
+
+            // Saving "Clean link only" works and preserves VideoQuality.MOBILE at spinner position 1.
+            sites.performClick();
+            ((AlertDialog) ShadowDialog.getLatestDialog())
+                    .getButton(DialogInterface.BUTTON_POSITIVE)
+                    .performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog cleanEditor = (AlertDialog) ShadowDialog.getLatestDialog();
+            ((EditText) cleanEditor.findViewById(R.id.video_domain)).setText("amazon.com");
+            Spinner spinner = cleanEditor.findViewById(R.id.video_domain_quality);
+            int last = spinner.getAdapter().getCount() - 1;
+            assertEquals(
+                    activity.getString(R.string.site_clean_link_only),
+                    spinner.getAdapter().getItem(last).toString());
+            spinner.setSelection(last);
+            cleanEditor.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            assertFalse(cleanEditor.isShowing());
+            assertTrue(Settings.isCleanLinkOnly(activity, "amazon.com"));
+
+            sites.performClick();
+            AlertDialog list = (AlertDialog) ShadowDialog.getLatestDialog();
+            String entry = list.getListView().getAdapter().getItem(0).toString();
+            assertTrue(entry.contains("amazon.com"));
+            assertTrue(entry.contains(activity.getString(R.string.site_clean_link_only)));
+            list.dismiss();
         } finally {
             controller.pause().stop().destroy();
         }

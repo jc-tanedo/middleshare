@@ -11,6 +11,7 @@ import java.util.List;
 /** Immutable view of a background video Transfer emitted by TransferCoordinator. */
 final class TransferSnapshot {
     enum State {
+        QUEUED,
         RUNNING,
         READY,
         FAILED,
@@ -64,6 +65,14 @@ final class TransferSnapshot {
                         : Collections.unmodifiableList(outputs);
         this.sourceHost = sourceHost;
         this.canRetry = canRetry;
+    }
+
+    boolean queued() {
+        return state == State.QUEUED;
+    }
+
+    boolean active() {
+        return state == State.QUEUED || state == State.RUNNING;
     }
 
     boolean completed() {

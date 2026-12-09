@@ -1,6 +1,7 @@
 <resources>
     <string name="download_video">Download video</string>
     <string name="download_audio">Download audio</string>
+    <string name="remember_for_site">Remember for %1$s</string>
     <string name="video_format_hint">Choose a format. Video-only formats are paired with available audio; shown video sizes exclude that audio.</string>
     <string name="video_format_loading">Loading available formats…</string>
     <string name="video_preset_hint">No format lookup is needed for this preset.</string>
@@ -8,6 +9,9 @@
     <string name="transfer_channel">Video downloads</string>
     <string name="transfer_channel_description">Ongoing download progress and ready-to-send videos.</string>
     <string name="transfer_starting">Starting download…</string>
+    <string name="transfer_queued">Waiting in download queue…</string>
+    <string name="transfer_queued_title">Queued for download</string>
+    <string name="transfer_queue_limit">Up to 5 downloads can be queued at once. Wait for one to finish or cancel it in View downloads.</string>
     <string name="transfer_ready">Finished</string>
     <string name="transfer_failed">Video download stopped</string>
     <string name="transfer_tap_send">Tap to share your video.</string>

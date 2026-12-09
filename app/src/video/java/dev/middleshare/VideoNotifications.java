@@ -99,7 +99,9 @@ final class VideoNotifications {
                                                 ? (snapshot.ready()
                                                         ? R.string.transfer_ready
                                                         : R.string.transfer_failed)
-                                                : R.string.preparing_video))
+                                                : (snapshot.queued()
+                                                        ? R.string.transfer_queued_title
+                                                        : R.string.preparing_video)))
                         .setContentText(
                                 done
                                         ? (snapshot.ready()
@@ -138,7 +140,7 @@ final class VideoNotifications {
                             .build());
             builder.setDeleteIntent(cancel(context, snapshot));
         } else {
-            if (snapshot.progressPercent >= 0) {
+            if (!snapshot.queued() && snapshot.progressPercent >= 0) {
                 builder.setProgress(100, Math.min(100, snapshot.progressPercent), false);
             } else {
                 builder.setProgress(0, 0, true);

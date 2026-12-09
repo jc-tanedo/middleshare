@@ -272,20 +272,116 @@ public class TransferCoordinatorTest {
     }
 
     @Test
-    public void singleActiveAndMaxPendingLimitsAndCleanupSemantics() throws Exception {
+    public void sequentialQueueLimitsOrderCancellationAndPendingLimit() throws Exception {
         List<Runnable> deferred = new ArrayList<>();
-        TransferCoordinator coord = coordinator(succeedingRuntime(), deferred::add);
+        List<String> executedUrls = new ArrayList<>();
+        TransferCoordinator coord =
+                coordinator(
+                        new VideoExtractor.Runtime() {
+                            @Override
+                            public void init() {}
+
+                            @Override
+                            public void download(
+                                    VideoExtractor.DownloadSpec spec,
+                                    String id,
+                                    VideoExtractor.ProgressListener p)
+                                    throws Exception {
+                                executedUrls.add(spec.url);
+                                Files.write(
+                                        new File(spec.workDir, "video.mp4").toPath(),
+                                        new byte[] {0, 1, 2, 3});
+                            }
+
+                            @Override
+                            public String inspectFormats(String url, String id) {
+                                return null;
+                            }
+
+                            @Override
+                            public void cancel(String id) {}
+                        },
+                        deferred::add);
         TransferSnapshot first =
                 coord.start("https://example.org/1", VideoQuality.BEST, null, false, null);
-        assertThrows(
-                IOException.class,
-                () ->
-                        coord.start(
-                                "https://example.org/2", VideoQuality.BEST, null, false, null));
-        coord.discard(first.id);
-        assertTrue(cancelledNotifications.contains(first.notificationId));
-        assertNull(coord.find(first.id));
+        TransferSnapshot second =
+                coord.start("https://example.org/2", VideoQuality.BEST, null, false, null);
+        TransferSnapshot third =
+                coord.start("https://example.org/3", VideoQuality.BEST, null, false, null);
+        TransferSnapshot fourth =
+                coord.start("https://example.org/4", VideoQuality.BEST, null, false, null);
+        TransferSnapshot fifth =
+                coord.start("https://example.org/5", VideoQuality.BEST, null, false, null);
 
+        assertEquals(TransferSnapshot.State.RUNNING, first.state);
+        assertEquals(TransferSnapshot.State.QUEUED, second.state);
+        assertEquals(context.getString(R.string.transfer_queued), second.statusText);
+        assertTrue(second.queued());
+        assertTrue(second.active());
+        assertEquals(TransferSnapshot.State.QUEUED, fifth.state);
+
+        IOException limitErr =
+                assertThrows(
+                        IOException.class,
+                        () ->
+                                coord.start(
+                                        "https://example.org/6",
+                                        VideoQuality.BEST,
+                                        null,
+                                        false,
+                                        null));
+        assertEquals(context.getString(R.string.transfer_queue_limit), limitErr.getMessage());
+
+        // Discarding a queued item keeps the active download running and allows room in queue.
+        coord.discard(third.id);
+        assertNull(coord.find(third.id));
+        assertTrue(cancelledNotifications.contains(third.notificationId));
+        assertEquals(TransferSnapshot.State.RUNNING, coord.find(first.id).state);
+
+        while (!deferred.isEmpty()) {
+            deferred.remove(0).run();
+        }
+        assertEquals(
+                List.of(
+                        "https://example.org/1",
+                        "https://example.org/2",
+                        "https://example.org/4",
+                        "https://example.org/5"),
+                executedUrls);
+        assertTrue(coord.find(first.id).ready());
+        assertTrue(coord.find(second.id).ready());
+        assertTrue(coord.find(fourth.id).ready());
+        assertTrue(coord.find(fifth.id).ready());
+
+        // interruptActive marks both running and queued items FAILED.
+        TransferSnapshot activeA =
+                coord.start("https://example.org/a", VideoQuality.BEST, null, false, null);
+        TransferSnapshot queuedB =
+                coord.start("https://example.org/b", VideoQuality.BEST, null, false, null);
+        coord.interruptActive(context.getString(R.string.transfer_interrupted));
+        assertEquals(TransferSnapshot.State.FAILED, coord.find(activeA.id).state);
+        assertEquals(TransferSnapshot.State.FAILED, coord.find(queuedB.id).state);
+        deferred.clear();
+
+        // retry can enqueue behind a currently running download.
+        TransferSnapshot runningNow =
+                coord.start("https://example.org/now", VideoQuality.BEST, null, false, null);
+        assertEquals(TransferSnapshot.State.RUNNING, runningNow.state);
+        TransferSnapshot retriedQueued = coord.retry(activeA.id);
+        assertEquals(TransferSnapshot.State.QUEUED, retriedQueued.state);
+        while (!deferred.isEmpty()) {
+            deferred.remove(0).run();
+        }
+        assertTrue(coord.find(retriedQueued.id).ready());
+        coord.discard(first.id);
+        coord.discard(second.id);
+        coord.discard(fourth.id);
+        coord.discard(fifth.id);
+        coord.discard(queuedB.id);
+        coord.discard(runningNow.id);
+        coord.discard(retriedQueued.id);
+
+        // Pending limit (20) and expiration cleanup stay enforced.
         TransferCoordinator fast = coordinator(succeedingRuntime(), Runnable::run);
         List<TransferSnapshot> pending = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
@@ -354,13 +450,29 @@ public class TransferCoordinatorTest {
         TransferCoordinator.setSharedForTests(runningCoord);
         TransferSnapshot running =
                 runningCoord.start("https://example.org/running", VideoQuality.BEST, null, false, null);
+        TransferSnapshot queued =
+                runningCoord.start("https://example.org/queued", VideoQuality.BEST, null, false, null);
+        assertEquals(TransferSnapshot.State.QUEUED, queued.state);
         var runningController = Robolectric.buildActivity(VideoTransfersActivity.class).setup();
         try {
             assertEquals(
                     View.GONE,
                     runningController.get().findViewById(R.id.transfer_save).getVisibility());
+            assertEquals(
+                    View.GONE,
+                    runningController.get().findViewById(R.id.transfer_retry).getVisibility());
+            assertEquals(
+                    View.VISIBLE,
+                    runningController.get().findViewById(R.id.transfer_open).getVisibility());
+            assertEquals(
+                    View.VISIBLE,
+                    runningController
+                            .get()
+                            .findViewById(R.id.transfer_progress_bar)
+                            .getVisibility());
         } finally {
             runningController.pause().stop().destroy();
+            runningCoord.discard(queued.id);
             runningCoord.discard(running.id);
         }
     }
@@ -552,5 +664,29 @@ public class TransferCoordinatorTest {
         } finally {
             restoredController.pause().stop().destroy();
         }
+    }
+
+    @Test
+    public void queuedTransferRecoversAsInterruptedAfterProcessLoss() throws Exception {
+        List<Runnable> deferred = new ArrayList<>();
+        TransferCoordinator first = coordinator(succeedingRuntime(), deferred::add);
+        TransferSnapshot running =
+                first.start("https://example.org/1", VideoQuality.BEST, null, false, TARGET);
+        TransferSnapshot queued =
+                first.start("https://example.org/2", VideoQuality.BEST, null, false, TARGET);
+        assertEquals(TransferSnapshot.State.RUNNING, running.state);
+        assertEquals(TransferSnapshot.State.QUEUED, queued.state);
+
+        TransferCoordinator afterCrash = coordinator(succeedingRuntime(), Runnable::run);
+        List<TransferSnapshot> recovered = afterCrash.recover();
+        TransferSnapshot recoveredQueued =
+                recovered.stream()
+                        .filter(s -> queued.id.equals(s.id))
+                        .findFirst()
+                        .orElse(null);
+        assertNotNull(recoveredQueued);
+        assertEquals(TransferSnapshot.State.FAILED, recoveredQueued.state);
+        assertEquals(
+                context.getString(R.string.transfer_interrupted), recoveredQueued.error);
     }
 }

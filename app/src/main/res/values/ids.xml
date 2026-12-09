@@ -49,4 +49,8 @@
     <item name="transfer_save" type="id" />
     <item name="transfer_detail" type="id" />
     <item name="transfer_retry" type="id" />
+    <item name="video_remember_site" type="id" />
+    <item name="favorite_add" type="id" />
+    <item name="favorites_list" type="id" />
+    <item name="preserve_animated_webp_switch" type="id" />
 </resources>
