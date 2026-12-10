@@ -1,10 +1,7 @@
-${prerelease_notice}MiddleShare ${version} adds size-targeted video sharing, local video editing, and per-favorite sharing profiles.
+${prerelease_notice}MiddleShare ${version} makes it easier to install and update the optional video helper.
 
-- **Fit a video to a file-size limit.** Set a maximum from 1 to 256 MiB. MiddleShare checks the final size before sharing and preserves the original bytes of an unedited MP4 that already fits.
-- **Trim and mute locally.** Share a video from Gallery to **Edit video · MiddleShare**, or select **Trim or fit to size before sharing** when downloading. Preview the selected range and export an MP4 in the video add-on.
-- **Set preferences per favorite.** Choose compact photos with metadata stripping for one destination and high-quality photos for another. Favorites can also have their own video presets. Saved site rules take priority for links.
-
-[View screenshots and demos](https://github.com/jc-tanedo/middleshare/blob/v${version}/README.md#video-editing-and-favorite-profiles).
+- Add MiddleShare and MiddleShare Video to Obtainium separately using the [README download links](https://github.com/jc-tanedo/middleshare/blob/v${version}/README.md#download). The main link selects the lightweight core APK. The video link filters for device-specific helper builds.
+- In the app, choose **Add video helper to Obtainium** or **Download APK for this device**. Direct downloads match the main app’s release and select a compatible architecture, with a universal fallback. If Obtainium is unavailable, the prompt opens the APK download.
 
 Install **middleshare-${version}.apk** for lightweight, offline image conversion and clean-link sharing.
 

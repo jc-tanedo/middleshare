@@ -26,16 +26,23 @@ public class VideoAddonTest {
     private Context context;
 
     @Test
-    public void downloadPageMatchesTheBuildChannel() {
+    public void downloadMatchesInstalledVersionAndFirstCompatibleAbi() {
+        String releases = "https://github.com/jc-tanedo/middleshare/releases/download/";
         assertEquals(
-                "https://github.com/jc-tanedo/middleshare/releases/latest",
-                VideoAddon.downloadsUrl(false, "0.8.5"));
+                releases + "v0.12.0/middleshare-video-0.12.0-arm64-v8a.apk",
+                VideoAddon.downloadsUrl(false, "0.12.0", "riscv64", "arm64-v8a", "armeabi-v7a"));
         assertEquals(
-                "https://github.com/jc-tanedo/middleshare/releases/tag/v0.8.5-rc.1",
-                VideoAddon.downloadsUrl(false, "0.8.5-rc.1"));
+                releases + "v0.12.0/middleshare-video-0.12.0-armeabi-v7a.apk",
+                VideoAddon.downloadsUrl(false, "0.12.0", "armeabi-v7a"));
+        assertEquals(
+                releases + "v0.12.0-rc.1/middleshare-video-0.12.0-rc.1-x86_64.apk",
+                VideoAddon.downloadsUrl(false, "0.12.0-rc.1", "x86_64"));
+        assertEquals(
+                releases + "v0.12.0/middleshare-video-0.12.0-universal.apk",
+                VideoAddon.downloadsUrl(false, "0.12.0", "unknown"));
         assertEquals(
                 "https://github.com/jc-tanedo/middleshare/actions/workflows/android.yml",
-                VideoAddon.downloadsUrl(true, "0.8.5-rc.1"));
+                VideoAddon.downloadsUrl(true, "0.12.0-rc.1", "arm64-v8a"));
     }
 
     @Before
@@ -145,7 +152,9 @@ public class VideoAddonTest {
             shadowOf(android.os.Looper.getMainLooper()).idle();
             var releases = shadowOf(controller.get()).getNextStartedActivity();
             assertEquals(Intent.ACTION_VIEW, releases.getAction());
-            assertEquals(VideoAddon.DOWNLOADS, releases.getDataString());
+            assertEquals(
+                    "https://github.com/jc-tanedo/middleshare/actions/workflows/android.yml",
+                    releases.getDataString());
             install(VideoAddon.MIN_VERSION, 1, true);
             controller.get().findViewById(R.id.video_retry).performClick();
             assertEquals(
@@ -157,6 +166,63 @@ public class VideoAddonTest {
             assertTrue(controller.get().isFinishing());
         } finally {
             controller.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void stablePromptOpensFilteredVideoImportOrPinnedDeviceApk() throws Exception {
+        try (var screen = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = screen.get();
+            for (int choice = 0; choice < 2; choice++) {
+                VideoAddon.prompt(activity, null, false, "0.12.0", "armeabi-v7a");
+                var dialog = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+                var list = dialog.getListView();
+                assertEquals(2, list.getCount());
+                list.performItemClick(null, choice, choice);
+                Intent intent = shadowOf(activity).getNextStartedActivity();
+                assertEquals(Intent.ACTION_VIEW, intent.getAction());
+                if (choice == 0) {
+                    assertEquals("obtainium", intent.getScheme());
+                    assertEquals("app", intent.getData().getHost());
+                    var config = new org.json.JSONObject(intent.getData().getLastPathSegment());
+                    assertEquals("dev.middleshare.video", config.getString("id"));
+                    assertEquals(
+                            "https://github.com/jc-tanedo/middleshare", config.getString("url"));
+                    var settings = new org.json.JSONObject(config.getString("additionalSettings"));
+                    assertTrue(settings.getBoolean("autoApkFilterByArch"));
+                    var pattern =
+                            java.util.regex.Pattern.compile(settings.getString("apkFilterRegEx"));
+                    assertTrue(pattern.matcher("middleshare-video-0.12.0-arm64-v8a.apk").find());
+                    assertFalse(pattern.matcher("middleshare-video-0.12.0-universal.apk").find());
+                    assertFalse(pattern.matcher("middleshare-0.12.0.apk").find());
+                } else {
+                    assertEquals(
+                            "https://github.com/jc-tanedo/middleshare/releases/download/v0.12.0/middleshare-video-0.12.0-armeabi-v7a.apk",
+                            intent.getDataString());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void missingObtainiumFallsBackToMatchingApkInBrowser() {
+        String url =
+                "https://github.com/jc-tanedo/middleshare/releases/download/v0.12.0/middleshare-video-0.12.0-x86_64.apk";
+        var browser = new android.content.pm.ResolveInfo();
+        browser.activityInfo = new ActivityInfo();
+        browser.activityInfo.packageName = "example.browser";
+        browser.activityInfo.name = "example.browser.Browser";
+        browser.activityInfo.applicationInfo = new ApplicationInfo();
+        shadowOf(context.getPackageManager())
+                .addResolveInfoForIntent(
+                        new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)), browser);
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            shadowOf(activity.getApplication()).checkActivities(true);
+            VideoAddon.prompt(activity, null, false, "0.12.0", "x86_64");
+            var dialog = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+            dialog.getListView().performItemClick(null, 0, 0);
+            assertEquals(url, shadowOf(activity).getNextStartedActivity().getDataString());
         }
     }
 

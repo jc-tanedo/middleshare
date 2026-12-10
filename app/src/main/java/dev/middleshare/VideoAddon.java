@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.widget.Toast;
 
 /** Explicit, signed handoff; links never reach an unverified add-on. */
@@ -15,8 +16,6 @@ final class VideoAddon {
     static final String PACKAGE = ShareIdentity.VIDEO_PACKAGE;
     static final String FAVORITE_PERMISSION = ShareIdentity.FAVORITE_PERMISSION;
     private static final String REPOSITORY = "https://github.com/jc-tanedo/middleshare";
-    static final String RELEASES = REPOSITORY + "/releases/latest";
-    static final String DOWNLOADS = downloadsUrl(BuildConfig.DEBUG, BuildConfig.VERSION_NAME);
     // Earlier release add-ons can crash while unpacking the native runtime.
     static final int MIN_VERSION = 15;
     static final String DESTINATION = "dev.middleshare.DESTINATION";
@@ -24,9 +23,25 @@ final class VideoAddon {
     static final String FORMAT = "dev.middleshare.FORMAT";
     static final String AUDIO = "dev.middleshare.AUDIO";
 
-    static String downloadsUrl(boolean debug, String version) {
+    static String downloadsUrl(boolean debug, String version, String... deviceAbis) {
         if (debug) return REPOSITORY + "/actions/workflows/android.yml";
-        return version.contains("-") ? REPOSITORY + "/releases/tag/v" + version : RELEASES;
+        String abi = "universal";
+        for (String candidate : deviceAbis) {
+            if ("arm64-v8a".equals(candidate)
+                    || "armeabi-v7a".equals(candidate)
+                    || "x86_64".equals(candidate)) {
+                abi = candidate;
+                break;
+            }
+        }
+        return REPOSITORY
+                + "/releases/download/v"
+                + version
+                + "/middleshare-video-"
+                + version
+                + "-"
+                + abi
+                + ".apk";
     }
 
     static boolean available(Context context) {
@@ -68,36 +83,77 @@ final class VideoAddon {
                 .putExtra(DESTINATION, favorite.flattenToString());
     }
 
-    static void downloads(Activity activity) {
+    private static Uri obtainiumVideoImport() {
+        String settings =
+                """
+{"apkFilterRegEx":"middleshare-video-.*-(arm64-v8a|armeabi-v7a|x86_64)[.]apk$","autoApkFilterByArch":true}""";
+        String config =
+                String.format(
+                        """
+{"id":"dev.middleshare.video","url":"%s","author":"jc-tanedo","name":"MiddleShare Video","additionalSettings":%s}""",
+                        REPOSITORY, org.json.JSONObject.quote(settings));
+        return Uri.parse("obtainium://app/" + Uri.encode(config));
+    }
+
+    private static void openDownload(Activity activity, String url) {
         try {
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOADS)));
-        } catch (ActivityNotFoundException e) {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(activity, R.string.no_browser, Toast.LENGTH_LONG).show();
         }
     }
 
     static void prompt(Activity activity, Runnable retry) {
-        Ui.dialog(activity)
-                .setTitle("Add video downloads")
-                .setMessage(
-                        BuildConfig.DEBUG
-                                ? "Install MiddleShare Video Debug from the same Actions build as"
-                                        + " this main app. Use the download links in that run's"
-                                        + " summary and choose the APK for your device (usually"
-                                        + " arm64-v8a). Then return and tap Try again. A release"
-                                        + " add-on cannot pair with this debug installation."
-                                : "Install the optional MiddleShare Video APK from the latest"
-                                        + " release. Choose the APK for your device (usually"
-                                        + " arm64-v8a), or universal if unsure.\n\n"
-                                        + "It is a one-time installation until an update is needed."
-                                        + " Image conversion works without it. After installing,"
-                                        + " return here and tap Try again. Use the main app and"
-                                        + " add-on from the same release.")
-                .setPositiveButton(
-                        BuildConfig.DEBUG ? "Open debug builds" : "Open Releases",
-                        (dialog, which) -> downloads(activity))
-                .setNeutralButton("Try again", (dialog, which) -> retry.run())
-                .setNegativeButton("Cancel", (dialog, which) -> activity.finish())
+        prompt(activity, retry, BuildConfig.DEBUG, BuildConfig.VERSION_NAME, Build.SUPPORTED_ABIS);
+    }
+
+    static void prompt(
+            Activity activity,
+            Runnable retry,
+            boolean debug,
+            String version,
+            String... deviceAbis) {
+        String download = downloadsUrl(debug, version, deviceAbis);
+        var dialog = Ui.dialog(activity).setTitle(R.string.install_video_title);
+        if (!debug && !version.contains("-")) {
+            dialog.setItems(
+                    new CharSequence[] {
+                        activity.getText(R.string.install_video_obtainium),
+                        activity.getText(R.string.download_device_apk)
+                    },
+                    (d, which) -> {
+                        if (which == 0) {
+                            try {
+                                activity.startActivity(
+                                        new Intent(Intent.ACTION_VIEW, obtainiumVideoImport()));
+                                return;
+                            } catch (ActivityNotFoundException | SecurityException unavailable) {
+                                Toast.makeText(
+                                                activity,
+                                                R.string.obtainium_unavailable,
+                                                Toast.LENGTH_LONG)
+                                        .show();
+                            }
+                        }
+                        openDownload(activity, download);
+                    });
+        } else {
+            dialog.setMessage(
+                            debug
+                                    ? R.string.install_debug_video_hint
+                                    : R.string.install_preview_video_hint)
+                    .setPositiveButton(
+                            debug ? R.string.open_debug_builds : R.string.download_device_apk,
+                            (d, which) -> openDownload(activity, download));
+        }
+        if (retry != null) {
+            dialog.setNeutralButton(R.string.try_again, (d, which) -> retry.run());
+        }
+        dialog.setNegativeButton(
+                        R.string.cancel,
+                        (d, which) -> {
+                            if (retry != null) activity.finish();
+                        })
                 .show();
     }
 }

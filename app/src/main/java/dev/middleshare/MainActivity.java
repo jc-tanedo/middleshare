@@ -368,12 +368,12 @@ public final class MainActivity extends ThemedActivity {
                     Intent launch =
                             getPackageManager().getLaunchIntentForPackage(VideoAddon.PACKAGE);
                     if (launch != null) startActivity(launch);
-                    else VideoAddon.downloads(this);
+                    else VideoAddon.prompt(this, null);
                 });
         addon.addView(openTools, new LinearLayout.LayoutParams(-1, -2));
 
-        Button getAddon = Ui.button(this, R.string.video_releases, false);
-        getAddon.setOnClickListener(v -> VideoAddon.downloads(this));
+        Button getAddon = Ui.button(this, R.string.install_video_title, false);
+        getAddon.setOnClickListener(v -> VideoAddon.prompt(this, null));
         addon.addView(getAddon, new LinearLayout.LayoutParams(-1, -2));
 
         refreshAddon =

@@ -20,16 +20,24 @@ MiddleShare sits between Android's share sheet and your destination app. Convert
 
 ## Download
 
-Get signed APKs from **[the latest release](https://github.com/jc-tanedo/middleshare/releases/latest)**. Requires Android 9 or newer.
+Requires Android 9 or newer. Start with **MiddleShare** and add video tools when you need them.
 
-| APK | Install it for |
+| Install with Obtainium | Features |
 | --- | --- |
-| `middleshare-VERSION.apk` | Offline WebP conversion. Start here. |
-| `middleshare-video-VERSION-arm64-v8a.apk` | Optional video downloads, trimming, and MP4 export on most modern phones. |
+| **[Add MiddleShare][obtainium-core]** | Convert images and share clean links offline. |
+| [Add MiddleShare Video][obtainium-video] · optional | Download, trim, mute, and fit videos to a size limit. |
 
-Other video builds: **armeabi-v7a** for older 32-bit devices, **x86_64** for compatible devices/emulators, or **universal** if unsure. Universal is much larger. Keep the main app installed and use both APKs from the same release.
+<details>
+<summary>Download and install the APKs manually</summary>
 
-Android may ask you to allow installation from your browser or file manager. `SHA256SUMS` accompanies every release. Existing debug builds must be uninstalled before installing release builds because they use a different signing key.
+Get the signed APKs from the [latest release](https://github.com/jc-tanedo/middleshare/releases/latest). Choose `middleshare-VERSION.apk` for the main app. For the optional helper, choose **arm64-v8a** on most phones, **armeabi-v7a** on older 32-bit devices, or **x86_64** on compatible devices and emulators. The larger **universal** build includes all three. Use both APKs from the same release.
+
+Android may ask you to allow installation from your browser or file manager. Each release includes SHA-256 checksums. For older debug installations, see the [debug installation guide](docs/USAGE.md#debug-installations).
+
+</details>
+
+[obtainium-core]: https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.middleshare%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fjc-tanedo%2Fmiddleshare%22%2C%22author%22%3A%22jc-tanedo%22%2C%22name%22%3A%22MiddleShare%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22middleshare-%5B0-9%5D%5B0-9.%5D%2A%5B.%5Dapk%24%5C%22%2C%5C%22autoApkFilterByArch%5C%22%3Afalse%7D%22%7D
+[obtainium-video]: https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.middleshare.video%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fjc-tanedo%2Fmiddleshare%22%2C%22author%22%3A%22jc-tanedo%22%2C%22name%22%3A%22MiddleShare%20Video%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22middleshare-video-.%2A-%28arm64-v8a%7Carmeabi-v7a%7Cx86_64%29%5B.%5Dapk%24%5C%22%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%7D%22%7D
 
 ## How it works
 
@@ -41,7 +49,7 @@ Open MiddleShare to configure up to 4 **Favorite** apps, try or save a converted
 
 Choose up to 4 **Favorite** apps in settings to enable **MiddleShare Favorite** (primary destination) plus Android Direct Share shortcuts for each saved app. Images go straight to that app after processing; video links use the saved quality (or clean-link-only rule) and destination. Custom video quality still asks you to choose a format.
 
-The main app works offline (including WebP/HEIC/AVIF conversion, animated WebP to GIF, EXIF removal, saving images, and clean-link routing/sharing) and requests no internet permission. Video/audio downloads contact the source site and need the optional add-on. Sharing a video link without it offers both the Releases page and **Share clean link**.
+The main app works offline (including WebP/HEIC/AVIF conversion, animated WebP to GIF, EXIF removal, saving images, and clean-link routing/sharing) and requests no internet permission. Video/audio downloads contact the source site and need the optional add-on. When the add-on is missing, the install prompt offers Obtainium or a direct APK download for your device. You can also choose **Share clean link**.
 
 **Good to know:** animated WebP converts to animated GIF by default when **Keep animated WebP moving** is enabled (falling back to a still image if disabled or past size/frame limits), unmodified static GIF/JPEG/PNG pass through unless resized or metadata-stripped, downloads have a 256 MiB final-file limit, and up to 5 video downloads can be queued (processed sequentially in FIFO order, one downloading at a time). Background downloads use an Android foreground service; completed downloads show file size and (while in memory) source host and a one-tap **Try again** retry on errors, while source URLs and hosts are never saved to disk. Support varies by site; there is no sign-in/cookie flow. See [usage and limits](docs/USAGE.md) for details.
 
