@@ -3,7 +3,13 @@
     <string name="processor_rule">WebP/HEIC/AVIF  →  %1$s</string>
     <string name="try_image">Try it with an image</string>
     <string name="cancel">Cancel</string>
-    <string name="video_releases">Get video add-on · Releases</string>
+    <string name="install_video_title">Install MiddleShare Video</string>
+    <string name="install_video_obtainium">Add video helper to Obtainium</string>
+    <string name="download_device_apk">Download APK for this device</string>
+    <string name="obtainium_unavailable">Obtainium is unavailable. Opening the APK download.</string>
+    <string name="open_debug_builds">Open debug builds</string>
+    <string name="install_debug_video_hint">Install MiddleShare Video Debug from the same Actions build as the main app. Open the build summary for APK download links.</string>
+    <string name="install_preview_video_hint">Download the video helper from the same preview release as the main app.</string>
     <string name="try_again">Try again</string>
     <string name="close">Close</string>
     <string name="preparing_image">Preparing your image…</string>
