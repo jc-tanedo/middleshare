@@ -1,0 +1,10 @@
+<resources>
+    <item type="id" name="cancel_export" />
+    <item type="id" name="clip_start" />
+    <item type="id" name="clip_end" />
+    <item type="id" name="clip_mute" />
+    <item type="id" name="clip_limit" />
+    <item type="id" name="clip_export" />
+    <item type="id" name="transfer_edit" />
+    <item type="id" name="edit_before_share" />
+</resources>

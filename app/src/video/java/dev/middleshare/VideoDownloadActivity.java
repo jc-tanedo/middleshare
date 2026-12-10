@@ -19,6 +19,7 @@ public class VideoDownloadActivity extends SheetActivity
     private static final int REQUEST_CREATE_DOCUMENT = 21;
     private static final int REQUEST_NOTIFICATIONS = 43;
 
+    static final String EDIT_BEFORE_SHARE = "dev.middleshare.EDIT_BEFORE_SHARE";
     static final String TRANSFER = ShareIdentity.EXTRA_TRANSFER;
     static final String OPEN = "dev.middleshare.TRANSFER_OPEN";
     static final String SEND_READY = "dev.middleshare.TRANSFER_SEND";
@@ -100,7 +101,8 @@ public class VideoDownloadActivity extends SheetActivity
                                     decision.quality,
                                     decision.formatId,
                                     decision.needsAudio,
-                                    destination);
+                                    destination,
+                                    getIntent().getBooleanExtra(EDIT_BEFORE_SHARE, false));
                     transferId = started.id;
                     Intent service =
                             new Intent(this, VideoDownloadService.class)
@@ -188,6 +190,12 @@ public class VideoDownloadActivity extends SheetActivity
         }
         if (snapshot.outputs.isEmpty()) {
             ui.showError(this, "There are no files to share.", v -> cancelShare());
+            return;
+        }
+        if (snapshot.editBeforeShare && !snapshot.isAudio()) {
+            sharing = true;
+            startActivity(VideoEditorActivity.forTransfer(this, snapshot));
+            finish();
             return;
         }
         OutgoingShareDispatcher.Outcome outcome =

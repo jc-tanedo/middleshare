@@ -8,7 +8,15 @@
 - **Icon:** Original share-node M artwork, with a dotted split, adaptive launcher masks, and Android 13+ monochrome themed-icon support.
 - **Try an image:** The home screen can open the system document picker to convert and share or save directly.
 
-The optional video add-on contains yt-dlp with Python, QuickJS, and FFmpeg. The main APK contains none of these runtimes. The tools initialize only for video links. Best leaves format selection to yt-dlp. Mobile and Standard cap the resolution at 480p and 1080p; Full has no resolution cap. Separate streams are merged without re-encoding. WebM or MKV may be used when an MP4-compatible source is unavailable. No conversion server is used. Link downloads contact the original site and consume your internet connection; image conversion stays local.
+The optional video add-on contains yt-dlp with Python, QuickJS, and FFmpeg. The main APK contains none of these runtimes. The video runtimes initialize for link downloads and local exports that require encoding. Best leaves format selection to yt-dlp. Mobile and Standard cap the resolution at 480p and 1080p; Full has no resolution cap. Separate streams are merged without re-encoding. WebM or MKV may be used when an MP4-compatible source is unavailable. No conversion server is used. Link downloads contact the original site and consume your internet connection; image conversion stays local.
+
+## Editing and fitting videos
+
+- **From Gallery**, share one readable video attachment to **Edit video · MiddleShare** in the video add-on.
+- **From a link**, check **Trim or fit to size before sharing** in the download sheet. When the transfer finishes, the editor opens while the drawer is visible. After minimizing, open the finished transfer to edit it. You can also edit a ready video from **View downloads**.
+- Move **Start** and **End**, tap **Preview selection**, and optionally select **Mute audio**. Enter a whole-number maximum of **1–256 MiB** (default **10**). Tap **Export MP4**, then **Share MP4**. Cancel closes the editor. The original remains available.
+- A full-length, unmuted MP4 within the limit keeps its original bytes. Other selections encode locally as H.264 MP4 with AAC audio when present and enabled. Encoding accounts for the selected duration and reserves space for audio and container overhead. The actual byte count must fit before sharing. For a very long clip and small target, shorten the selection or increase the limit.
+- Local input is limited to 256 MiB and encoding to ten minutes. Keep the editor open while exporting. Preview support depends on the device decoder.
 
 ## Video quality
 
@@ -46,6 +54,8 @@ Ready-file metadata and the optional favorites are saved privately without the s
 In the main app, choose up to 4 **Favorite** apps. The adaptive icon grid shows each receiver’s label and its owning app name. It includes image/video/text receivers that accept content URIs, exact media types, and image batches; MiddleShare itself is excluded. A batch-only favorite falls back to the native share sheet for single-file shares. Android’s current enabled state is respected for apps that dynamically switch share aliases. You can change the primary favorite, add up to 3 extra destinations, remove individual extras, or clear all favorites at any time.
 
 Saved destinations are published via Android `ShortcutManager` as Direct Share dynamic shortcuts on your launcher/share sheet, alongside the static **MiddleShare Favorite** entry for the primary favorite. Share to a Direct Share shortcut (or **MiddleShare Favorite**) to process images or route links/clean URLs directly to that saved app without another destination picker; unknown or unrecognized shortcut IDs safely fall back to the primary favorite. Video links use the configured site's quality (or global fallback) and saved destination automatically; Custom still opens the per-link format picker. The drawer stays open by default; minimized video downloads finish through the notification as above. If no favorite is set, the shortcut uses the ordinary share flow. If a favorite cannot receive a particular image/batch/video format, choose another compatible receiver.
+
+Open **Profile** beside a favorite to choose its image settings and link quality. **Use media defaults** follows the current global image settings. **Compact · strip photo metadata** selects the Compact size preset and enables metadata stripping for photos. **High quality · keep original dimensions** uses the High preset and respects global metadata stripping and decoding safety limits. Existing animated-image handling still applies. For links, an explicit site rule takes priority, followed by the favorite's video preset, then the global default. Removing a favorite clears its profile.
 
 Saved favorites are local app/activity preferences. Sender-supplied destination extras are ignored by public receivers. The main app passes its selected favorite to the video add-on through a signature-permission-protected activity and receives in-sheet site-rule saves back through a signature-permission-protected receiver; use APKs from the same signed release.
 

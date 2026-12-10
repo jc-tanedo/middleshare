@@ -58,8 +58,12 @@ final class VideoAddon {
     }
 
     static Intent favoriteShare(Context context, String link, ComponentName favorite) {
-        return share(context, link)
-                .setComponent(
+        Intent intent = share(context, link);
+        VideoQuality profile = FavoriteProfile.video(context, favorite);
+        if (profile != null
+                && !Settings.videoQualityHosts(context).contains(Settings.videoHost(link)))
+            intent.putExtra(QUALITY, profile.name());
+        return intent.setComponent(
                         new ComponentName(PACKAGE, ShareIdentity.FAVORITE_VIDEO_ACTIVITY_CLASS))
                 .putExtra(DESTINATION, favorite.flattenToString());
     }

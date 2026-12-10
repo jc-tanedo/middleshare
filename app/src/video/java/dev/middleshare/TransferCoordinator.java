@@ -70,6 +70,7 @@ final class TransferCoordinator {
         final String sourceHost;
         final String customFormatId;
         final boolean needsAudio;
+        final boolean editBeforeShare;
         TransferSnapshot.State state;
         int progressPercent;
         String statusText;
@@ -87,6 +88,7 @@ final class TransferCoordinator {
                 String sourceHost,
                 String customFormatId,
                 boolean needsAudio,
+                boolean editBeforeShare,
                 TransferSnapshot.State state,
                 int progressPercent,
                 String statusText,
@@ -101,6 +103,7 @@ final class TransferCoordinator {
             this.sourceHost = sourceHost;
             this.customFormatId = customFormatId;
             this.needsAudio = needsAudio;
+            this.editBeforeShare = editBeforeShare;
             this.state = state;
             this.progressPercent = progressPercent;
             this.statusText = statusText;
@@ -120,7 +123,8 @@ final class TransferCoordinator {
                     destination,
                     outputs,
                     sourceHost,
-                    retryable);
+                    retryable,
+                    editBeforeShare);
         }
     }
 
@@ -207,6 +211,17 @@ final class TransferCoordinator {
             boolean needsAudio,
             ComponentName destination)
             throws IOException {
+        return start(url, quality, customFormatId, needsAudio, destination, false);
+    }
+
+    TransferSnapshot start(
+            String url,
+            VideoQuality quality,
+            String customFormatId,
+            boolean needsAudio,
+            ComponentName destination,
+            boolean editBeforeShare)
+            throws IOException {
         recover();
         Record created;
         TransferSnapshot initialSnapshot;
@@ -246,6 +261,7 @@ final class TransferCoordinator {
                             Settings.videoHost(url),
                             customFormatId,
                             needsAudio,
+                            editBeforeShare,
                             startImmediately
                                     ? TransferSnapshot.State.RUNNING
                                     : TransferSnapshot.State.QUEUED,
@@ -557,6 +573,7 @@ final class TransferCoordinator {
         VideoQuality quality;
         String customFormatId;
         boolean needsAudio;
+        boolean editBeforeShare;
         ComponentName destination;
         synchronized (this) {
             Record failed = records.get(id);
@@ -581,10 +598,11 @@ final class TransferCoordinator {
             quality = failed.quality;
             customFormatId = failed.customFormatId;
             needsAudio = failed.needsAudio;
+            editBeforeShare = failed.editBeforeShare;
             destination = failed.destination;
         }
         discard(id);
-        return start(url, quality, customFormatId, needsAudio, destination);
+        return start(url, quality, customFormatId, needsAudio, destination, editBeforeShare);
     }
 
     private void removeInternal(String id, boolean keepOutputFiles) {
@@ -674,6 +692,7 @@ final class TransferCoordinator {
                     new JSONObject()
                             .put("id", record.id)
                             .put("notification", record.notificationId)
+                            .put("editBeforeShare", record.editBeforeShare)
                             .put(
                                     "complete",
                                     record.state != TransferSnapshot.State.RUNNING
@@ -683,9 +702,7 @@ final class TransferCoordinator {
                                     record.destination == null
                                             ? JSONObject.NULL
                                             : record.destination.flattenToString())
-                            .put(
-                                    "error",
-                                    record.error == null ? JSONObject.NULL : record.error);
+                            .put("error", record.error == null ? JSONObject.NULL : record.error);
             JSONArray files = new JSONArray();
             for (SharedFile output : record.outputs) files.put(output.file.getName());
             data.put("files", files);
@@ -729,7 +746,8 @@ final class TransferCoordinator {
             JSONArray files = data.getJSONArray("files");
             for (int i = 0; i < files.length(); i++) {
                 String name = files.getString(i);
-                if (!MediaCache.isCachedFileName(name)) throw new IOException("Invalid cached file");
+                if (!MediaCache.isCachedFileName(name))
+                    throw new IOException("Invalid cached file");
                 File output = new File(MediaCache.sharedDirectory(app), name);
                 String mime = MediaCache.mimeForDownload(name);
                 if (!output.isFile() || mime == null) {
@@ -758,6 +776,7 @@ final class TransferCoordinator {
                     null,
                     null,
                     false,
+                    data.optBoolean("editBeforeShare"),
                     state,
                     error == null ? 100 : -1,
                     status,

@@ -32,6 +32,7 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
     private TextView status;
     private Spinner formats;
     private com.google.android.material.checkbox.MaterialCheckBox rememberSite;
+    private android.widget.CheckBox editBeforeShare;
     private Button download;
     private String host;
     private int selectedFormat;
@@ -117,6 +118,10 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             rememberSite.setChecked(false);
             page.addView(rememberSite);
         }
+        editBeforeShare = new com.google.android.material.checkbox.MaterialCheckBox(this);
+        editBeforeShare.setId(R.id.edit_before_share);
+        editBeforeShare.setText("Trim or fit to size before sharing");
+        page.addView(editBeforeShare);
         download = Ui.button(this, R.string.download_video, true);
         download.setId(R.id.video_download);
         download.setOnClickListener(v -> download());
@@ -159,6 +164,7 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             lookup = null;
         }
         formats.setVisibility(custom ? View.VISIBLE : View.GONE);
+        editBeforeShare.setVisibility(quality.isAudioOnly() ? View.GONE : View.VISIBLE);
         download.setText(quality.isAudioOnly() ? R.string.download_audio : R.string.download_video);
         download.setEnabled(!custom);
         status.setText(custom ? R.string.video_format_loading : R.string.video_preset_hint);
@@ -226,6 +232,9 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             next.putExtra(VideoAddon.FORMAT, format.id)
                     .putExtra(VideoAddon.AUDIO, format.needsAudio);
         }
+        next.putExtra(
+                VideoDownloadActivity.EDIT_BEFORE_SHARE,
+                !quality.isAudioOnly() && editBeforeShare.isChecked());
         String favorite = getIntent().getStringExtra(VideoAddon.DESTINATION);
         if (favorite != null) next.putExtra(VideoAddon.DESTINATION, favorite);
         if (VideoNotifications.shouldRequest(this) && !notificationPrompted) {

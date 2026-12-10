@@ -23,4 +23,5 @@
     <string name="transfer_missing">This download is no longer available. Share the link again.</string>
     <string name="no_downloads">No pending downloads.</string>
     <string name="transfer_pending_limit">Send or discard pending videos in View downloads before starting another download.</string>
+    <string name="edit_video">Edit video · MiddleShare</string>
 </resources>

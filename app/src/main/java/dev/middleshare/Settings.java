@@ -274,21 +274,19 @@ final class Settings {
     }
 
     private static void saveFavorites(Context context, List<ComponentName> favorites) {
+        SharedPreferences.Editor editor = prefs(context).edit();
+        for (ComponentName previous : getFavorites(context)) {
+            if (!favorites.contains(previous)) FavoriteProfile.clear(editor, previous);
+        }
         if (favorites.isEmpty()) {
-            prefs(context)
-                    .edit()
-                    .remove(KEY_FAVORITES)
-                    .remove(KEY_FAVORITE_LEGACY)
-                    .apply();
+            editor.remove(KEY_FAVORITES).remove(KEY_FAVORITE_LEGACY).apply();
             return;
         }
         org.json.JSONArray array = new org.json.JSONArray();
         for (int i = 0; i < favorites.size() && i < MAX_FAVORITES; i++) {
             array.put(favorites.get(i).flattenToString());
         }
-        prefs(context)
-                .edit()
-                .putString(KEY_FAVORITES, array.toString())
+        editor.putString(KEY_FAVORITES, array.toString())
                 .putString(KEY_FAVORITE_LEGACY, favorites.get(0).flattenToString())
                 .apply();
     }
@@ -311,7 +309,7 @@ final class Settings {
                 .apply();
     }
 
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("conversion", Context.MODE_PRIVATE);
     }
 }

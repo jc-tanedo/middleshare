@@ -2,7 +2,6 @@ package dev.middleshare;
 
 import android.app.Activity;
 import android.content.ComponentName;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.GridView;
@@ -54,16 +53,16 @@ final class FavoritePreferences {
                                     ? activity.getString(R.string.favorite_none)
                                     : ShareDestinations.label(activity, primary));
                     list.removeAllViews();
-                    if (favorites.size() > 1) {
-                        for (int i = 1; i < favorites.size(); i++) {
-                            ComponentName target = favorites.get(i);
-                            LinearLayout row = new LinearLayout(activity);
-                            row.setOrientation(LinearLayout.HORIZONTAL);
-                            row.setGravity(Gravity.CENTER_VERTICAL);
-                            String label = ShareDestinations.label(activity, target);
-                            row.addView(
-                                    Ui.text(activity, label, 13, Ui.MUTED, false),
-                                    new LinearLayout.LayoutParams(0, -2, 1f));
+                    for (ComponentName target : favorites) {
+                        String label = ShareDestinations.label(activity, target);
+                        Ui.actionRow(
+                                activity,
+                                list,
+                                View.NO_ID,
+                                "Profile · " + label,
+                                FavoriteProfile.summary(activity, target),
+                                v -> FavoriteProfile.edit(activity, target, refreshRef[0]));
+                        if (!target.equals(primary)) {
                             Button remove = Ui.button(activity, R.string.remove, false);
                             remove.setContentDescription(
                                     activity.getString(R.string.favorite_remove_cd, label));
@@ -73,8 +72,7 @@ final class FavoritePreferences {
                                         FavoriteShortcuts.sync(activity);
                                         refreshRef[0].run();
                                     });
-                            row.addView(remove);
-                            list.addView(row);
+                            list.addView(remove);
                         }
                     }
                     add.setVisibility(

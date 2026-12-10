@@ -28,6 +28,7 @@ final class TransferSnapshot {
     final List<SharedFile> outputs;
     final String sourceHost;
     final boolean canRetry;
+    final boolean editBeforeShare;
 
     TransferSnapshot(
             String id,
@@ -38,7 +39,18 @@ final class TransferSnapshot {
             String error,
             ComponentName destination,
             List<SharedFile> outputs) {
-        this(id, notificationId, state, progressPercent, statusText, error, destination, outputs, null, false);
+        this(
+                id,
+                notificationId,
+                state,
+                progressPercent,
+                statusText,
+                error,
+                destination,
+                outputs,
+                null,
+                false,
+                false);
     }
 
     TransferSnapshot(
@@ -51,7 +63,9 @@ final class TransferSnapshot {
             ComponentName destination,
             List<SharedFile> outputs,
             String sourceHost,
-            boolean canRetry) {
+            boolean canRetry,
+            boolean editBeforeShare) {
+        this.editBeforeShare = editBeforeShare;
         this.id = id;
         this.notificationId = notificationId;
         this.state = state;
@@ -134,6 +148,7 @@ final class TransferSnapshot {
                 destination,
                 outputs,
                 sourceHost,
-                canRetry);
+                canRetry,
+                editBeforeShare);
     }
 }

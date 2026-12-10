@@ -399,4 +399,16 @@ public class VideoQualityActivityTest {
             customController.pause().stop().destroy();
         }
     }
+
+    @Test
+    public void choosingEditBeforeSharingOpensEditorAfterDownload() {
+        try (var screen =
+                Robolectric.buildActivity(VideoQualityActivity.class, incoming(VideoQuality.MOBILE))
+                        .setup()) {
+            screen.get().findViewById(R.id.edit_before_share).performClick();
+            screen.get().findViewById(R.id.video_download).performClick();
+            Intent transfer = shadowOf(screen.get()).getNextStartedActivity();
+            assertTrue(transfer.getBooleanExtra(VideoDownloadActivity.EDIT_BEFORE_SHARE, false));
+        }
+    }
 }
