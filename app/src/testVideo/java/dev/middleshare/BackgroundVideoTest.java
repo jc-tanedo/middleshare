@@ -628,4 +628,19 @@ public class BackgroundVideoTest {
             serviceController.destroy();
         }
     }
+
+    @Test
+    public void editReadyDownloadKeepsOriginalAvailable() throws Exception {
+        gate.countDown();
+        TransferCoordinator coord = coordinator(true);
+        TransferCoordinator.setSharedForTests(coord);
+        TransferSnapshot transfer = startAsync(coord, null);
+        try (var screen = Robolectric.buildActivity(VideoTransfersActivity.class).setup()) {
+            screen.get().findViewById(R.id.transfer_edit).performClick();
+            Intent editor = shadowOf(screen.get()).getNextStartedActivity();
+            assertEquals(VideoEditorActivity.class.getName(), editor.getComponent().getClassName());
+            assertEquals(coord.find(transfer.id).outputs.get(0).uri, editor.getData());
+            assertTrue(coord.find(transfer.id).ready());
+        }
+    }
 }

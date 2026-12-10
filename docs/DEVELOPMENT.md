@@ -18,6 +18,8 @@ The image/UI implementation remains Java with framework views and native image c
 
 Tests cover add-on signature/version checks, missing-add-on prompts and retry, native image codecs on Android 14, Android 15 intent handling, device/default/override themes, link parsing, output MIME/URI permissions, download request policy, cancellation, partial cleanup, size limits, storage preflight, and bundled extractor integrity. The downloader engine and Android storage service are replaced with fixtures in JVM tests; these tests do not establish that live sites or Android native subprocesses work. Use the emulator/device smoke test for integration checks.
 
+Set `MIDDLESHARE_TEST_FFMPEG` to a host FFmpeg executable with libx264 and AAC to include the real-file export test in `testVideoDebugUnitTest`. It generates a clip with audio, exports a selection with and without sound, then decodes and checks the duration, streams, and file size. The README screenshots and GIFs use Android views rendered with Robolectric, an original generated sample clip, and a host encoder for the size demonstration.
+
 Both CI workflows also run `verifyVideoReleaseZipHandlers`. It reads the reflective ZIP handler registry from the resolved Commons Compress JAR, then checks the actual optimized release DEX using the R8 mapping and SDK `dexdump`. Every registered handler must remain concrete with a public no-arg constructor. Keep the targeted rules in `app/proguard-rules.pro`: debug unit tests alone cannot detect constructors removed by release shrinking. This check covers ZIP handler reflection, not full native runtime or live-site behavior.
 
 ## Self-hosted Actions runners

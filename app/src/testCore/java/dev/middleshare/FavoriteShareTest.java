@@ -350,4 +350,55 @@ public class FavoriteShareTest {
             controller.pause().stop().destroy();
         }
     }
+
+    @Test
+    public void favoriteProfileChangesOutputOfSelectedShortcut() throws Exception {
+        Settings.setFavorite(context, target);
+        FavoriteProfile.save(
+                context, target, FavoriteProfile.Images.COMPACT_PRIVATE, VideoQuality.MOBILE);
+        ShareProvider.directory(context).mkdirs();
+        File image = new File(ShareProvider.directory(context), UUID.randomUUID() + ".png");
+        Bitmap bitmap = Bitmap.createBitmap(1600, 20, Bitmap.Config.ARGB_8888);
+        try (var output = new FileOutputStream(image)) {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output);
+        }
+        bitmap.recycle();
+        Intent incoming =
+                new Intent(context, FavoriteShareActivity.class)
+                        .setAction(Intent.ACTION_SEND)
+                        .setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(context, image))
+                        .putExtra(VideoAddon.DESTINATION, "malicious.app/malicious.app.Send");
+        var controller = Robolectric.buildActivity(FavoriteShareActivity.class, incoming).setup();
+        try {
+            Intent outgoing = null;
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (outgoing == null && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle();
+                outgoing = shadowOf(controller.get()).getNextStartedActivity();
+                Thread.sleep(10);
+            }
+            assertNotNull(outgoing);
+            assertEquals(Intent.ACTION_SEND, outgoing.getAction());
+            assertEquals(target, outgoing.getComponent());
+            assertEquals("image/png", outgoing.getType());
+            assertTrue((outgoing.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
+            android.net.Uri result = outgoing.getParcelableExtra(Intent.EXTRA_STREAM);
+            try (var stream = context.getContentResolver().openInputStream(result)) {
+                assertEquals(1280, android.graphics.BitmapFactory.decodeStream(stream).getWidth());
+            }
+            assertEquals(Settings.ImageQuality.HIGH, Settings.getImageQuality(context));
+            assertEquals(
+                    "MOBILE",
+                    VideoAddon.favoriteShare(context, "https://example.com/v", target)
+                            .getStringExtra(VideoAddon.QUALITY));
+            Settings.setVideoQuality(context, "example.com", VideoQuality.STANDARD);
+            assertEquals(
+                    "STANDARD",
+                    VideoAddon.favoriteShare(context, "https://example.com/v", target)
+                            .getStringExtra(VideoAddon.QUALITY));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
 }

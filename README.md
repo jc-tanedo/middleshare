@@ -25,7 +25,7 @@ Get signed APKs from **[the latest release](https://github.com/jc-tanedo/middles
 | APK | Install it for |
 | --- | --- |
 | `middleshare-VERSION.apk` | Offline WebP conversion. Start here. |
-| `middleshare-video-VERSION-arm64-v8a.apk` | Optional video downloads on most modern phones. |
+| `middleshare-video-VERSION-arm64-v8a.apk` | Optional video downloads, trimming, and MP4 export on most modern phones. |
 
 Other video builds: **armeabi-v7a** for older 32-bit devices, **x86_64** for compatible devices/emulators, or **universal** if unsure. Universal is much larger. Keep the main app installed and use both APKs from the same release.
 
@@ -44,6 +44,20 @@ Choose up to 4 **Favorite** apps in settings to enable **MiddleShare Favorite** 
 The main app works offline (including WebP/HEIC/AVIF conversion, animated WebP to GIF, EXIF removal, saving images, and clean-link routing/sharing) and requests no internet permission. Video/audio downloads contact the source site and need the optional add-on. Sharing a video link without it offers both the Releases page and **Share clean link**.
 
 **Good to know:** animated WebP converts to animated GIF by default when **Keep animated WebP moving** is enabled (falling back to a still image if disabled or past size/frame limits), unmodified static GIF/JPEG/PNG pass through unless resized or metadata-stripped, downloads have a 256 MiB final-file limit, and up to 5 video downloads can be queued (processed sequentially in FIFO order, one downloading at a time). Background downloads use an Android foreground service; completed downloads show file size and (while in memory) source host and a one-tap **Try again** retry on errors, while source URLs and hosts are never saved to disk. Support varies by site; there is no sign-in/cookie flow. See [usage and limits](docs/USAGE.md) for details.
+
+## Video editing and favorite profiles
+
+| From a video link | From Gallery | From a favorite shortcut |
+| --- | --- | --- |
+| Select **Trim or fit to size before sharing** when downloading. Enter a maximum size in MiB, export, then share the verified file. | Share one video to **Edit video · MiddleShare**. Set the start and end, preview the selection, and optionally mute it before exporting an MP4. | In **Sharing**, open **Profile** for a favorite. Give your chat app compact photos with metadata stripped and a mobile video preset. Other destinations keep their own settings. |
+| [Watch the size-target demo](docs/assets/demos/fit-to-size.gif) | [Watch the trim and mute demo](docs/assets/demos/trim-and-mute.gif) | [Watch the profile demo](docs/assets/demos/favorite-profile.gif) |
+
+<p>
+  <img src="docs/assets/demos/video-editor.png" width="290" alt="Video editor with a 1.00 to 4.50 second selection, muted audio, and a 1 MiB target">
+  <img src="docs/assets/demos/favorite-profile.png" width="290" alt="Chat favorite configured for compact photos with metadata stripping and mobile video downloads">
+</p>
+
+The video editor runs locally in the optional add-on. An unedited MP4 that fits passes through byte-for-byte. Existing downloads also have a **Trim or fit to size** action in **View downloads**. [Usage and limits](docs/USAGE.md#editing-and-fitting-videos)
 
 ## Documentation
 

@@ -77,6 +77,7 @@ public final class VideoTransfersActivity extends ThemedActivity
         private final Button retry;
         private final Button open;
         private final Button save;
+        private final Button edit;
         boolean visible = true;
 
         TransferRow(
@@ -154,6 +155,19 @@ public final class VideoTransfersActivity extends ThemedActivity
                         }
                     });
             card.addView(save, saveParams);
+            edit = Ui.button(VideoTransfersActivity.this, "Trim or fit to size", false);
+            edit.setId(R.id.transfer_edit);
+            edit.setOnClickListener(
+                    v -> {
+                        TransferSnapshot current = coordinator.find(snapshot.id);
+                        if (current != null
+                                && current.ready()
+                                && current.outputs.get(0).mime.startsWith("video/"))
+                            startActivity(
+                                    VideoEditorActivity.forTransfer(
+                                            VideoTransfersActivity.this, current));
+                    });
+            card.addView(edit);
             Ui.gap(VideoTransfersActivity.this, card, 8);
             Button discard =
                     Ui.button(VideoTransfersActivity.this, R.string.transfer_discard, false);
@@ -184,6 +198,10 @@ public final class VideoTransfersActivity extends ThemedActivity
             open.setVisibility(
                     snapshot.state == TransferSnapshot.State.FAILED ? View.GONE : View.VISIBLE);
             open.setText(snapshot.ready() ? R.string.transfer_send : R.string.view_downloads);
+            edit.setVisibility(
+                    snapshot.ready() && snapshot.outputs.get(0).mime.startsWith("video/")
+                            ? View.VISIBLE
+                            : View.GONE);
             save.setVisibility(snapshot.ready() ? View.VISIBLE : View.GONE);
             card.setVisibility(visible ? View.VISIBLE : View.GONE);
         }

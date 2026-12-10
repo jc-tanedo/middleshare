@@ -21,6 +21,37 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        Intent incoming = getIntent();
+        if (BuildConfig.VIDEO_TOOLS
+                && Intent.ACTION_SEND.equals(incoming.getAction())
+                && incoming.getType() != null
+                && incoming.getType().startsWith("video/")) {
+            try {
+                Object stream = incoming.getParcelableExtra(Intent.EXTRA_STREAM);
+                android.net.Uri uri =
+                        stream instanceof android.net.Uri ? (android.net.Uri) stream : null;
+                if (uri == null
+                        && incoming.getClipData() != null
+                        && incoming.getClipData().getItemCount() == 1)
+                    uri = incoming.getClipData().getItemAt(0).getUri();
+                if (uri == null
+                        || !"content".equals(uri.getScheme())
+                        || uri.getAuthority() == null
+                        || uri.getAuthority().contains("@")
+                        || (getPackageName() + ".files").equals(uri.getAuthority()))
+                    throw new IllegalArgumentException("Invalid attachment");
+                startActivity(
+                        new Intent()
+                                .setClassName(this, "dev.middleshare.VideoEditorActivity")
+                                .setData(uri)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            } catch (RuntimeException invalid) {
+                Toast.makeText(this, "Share one readable video attachment.", Toast.LENGTH_LONG)
+                        .show();
+            }
+            finish();
+            return;
+        }
         ui = new ShareSheetUi(this);
         if (state != null) {
             String saved = state.getString("favorite");
@@ -50,7 +81,7 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                         new ConversionJob(
                                 getApplicationContext(),
                                 decision.images,
-                                ImageProcessor.Options.fromSettings(this));
+                                FavoriteProfile.options(this, destination));
                 ui.configureImageActions(this, v -> cancelShare());
                 break;
             case CLEAN_LINK:
