@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,11 +16,11 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
@@ -65,36 +66,42 @@ public final class MainActivity extends ThemedActivity {
         mark.setImageResource(R.drawable.ic_brand_mark);
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams markParams =
-                new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
-        markParams.setMarginEnd(Ui.dp(this, 12));
+                new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48));
+        markParams.setMarginEnd(Ui.dp(this, 14));
         brand.addView(mark, markParams);
-        brand.addView(
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(
                 Ui.text(
                         this,
-                        BuildConfig.VIDEO_TOOLS ? "MiddleShare Video" : "MiddleShare",
-                        26,
-                        Ui.INK,
-                        true));
+                        getString(R.string.app_name),
+                        Ui.Type.HEADLINE_SMALL,
+                        Ui.INK));
+        titles.addView(
+                Ui.text(this, getString(R.string.brand_tagline), Ui.Type.BODY_MEDIUM, Ui.MUTED));
+        brand.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
         page.addView(brand);
-        Ui.gap(this, page, 10);
-        page.addView(Ui.text(this, "A smoother way to share.", 16, Ui.MUTED, false));
-        Ui.gap(this, page, 24);
+        Ui.gap(this, page, 20);
     }
 
     private void addSharingSection(LinearLayout page) {
-        LinearLayout sharing = Ui.sectionGroup(this, page, R.id.section_sharing, R.string.section_sharing);
+        LinearLayout sharing =
+                Ui.sectionGroup(this, page, R.id.section_sharing, R.string.section_sharing);
         FavoritePreferences.addToSection(this, sharing);
         Ui.divider(this, sharing);
-        Button pick = Ui.button(this, R.string.try_image, true);
+        Button pick = Ui.button(this, R.string.try_image, Ui.ButtonStyle.FILLED, R.drawable.ic_image);
         pick.setOnClickListener(v -> launchImagePicker(REQUEST_IMAGE));
         sharing.addView(pick, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(this, sharing, 8);
-        Button saveImage = Ui.button(this, R.string.save_image, false);
+        Button saveImage =
+                Ui.button(this, R.string.save_image, Ui.ButtonStyle.TONAL, R.drawable.ic_download);
         saveImage.setId(R.id.save_image);
         saveImage.setOnClickListener(v -> launchImagePicker(REQUEST_SAVE_IMAGE));
         sharing.addView(saveImage, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(this, sharing, 8);
-        Button pasteLink = Ui.button(this, R.string.paste_link, false);
+        Button pasteLink =
+                Ui.button(this, R.string.paste_link, Ui.ButtonStyle.TONAL, R.drawable.ic_link);
         pasteLink.setId(R.id.paste_link);
         pasteLink.setOnClickListener(v -> showPasteLinkDialog());
         sharing.addView(pasteLink, new LinearLayout.LayoutParams(-1, -2));
@@ -105,21 +112,22 @@ public final class MainActivity extends ThemedActivity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), Ui.dp(this, 8));
 
-        EditText input = new EditText(this);
-        input.setId(R.id.paste_link_input);
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setHint(R.string.paste_link_hint);
-        input.setTextColor(getColor(R.color.ink));
-        input.setHintTextColor(getColor(R.color.muted));
-        Ui.field(this, input);
+        TextInputLayout inputLayout =
+                Ui.textField(
+                        this,
+                        R.id.paste_link_layout,
+                        R.id.paste_link_input,
+                        getString(R.string.paste_link_hint),
+                        getString(R.string.paste_link_helper),
+                        InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText input = inputLayout.findViewById(R.id.paste_link_input);
 
         String prefilled = clipboardVideoLink();
         if (prefilled != null) input.setText(prefilled);
-        form.addView(input);
+        form.addView(inputLayout, new LinearLayout.LayoutParams(-1, -2));
 
         AlertDialog dialog =
-                Ui.dialog(this)
+                Ui.dialog(this, R.drawable.ic_link)
                         .setTitle(R.string.paste_link_title)
                         .setView(form)
                         .setPositiveButton(R.string.continue_action, null)
@@ -141,7 +149,7 @@ public final class MainActivity extends ThemedActivity {
                                                             .setType("text/plain")
                                                             .putExtra(Intent.EXTRA_TEXT, parsed));
                                         } catch (IOException error) {
-                                            input.setError(error.getMessage());
+                                            inputLayout.setError(error.getMessage());
                                         }
                                     });
                     dialog.getButton(DialogInterface.BUTTON_NEUTRAL)
@@ -154,14 +162,10 @@ public final class MainActivity extends ThemedActivity {
                                             String cleaned = LinkCleaner.clean(parsed);
                                             if (!OutgoingShareDispatcher.dispatchText(
                                                     this, cleaned, 0)) {
-                                                Toast.makeText(
-                                                                this,
-                                                                R.string.no_share_app,
-                                                                Toast.LENGTH_LONG)
-                                                        .show();
+                                                Ui.snackbar(this, getString(R.string.no_share_app));
                                             }
                                         } catch (IOException error) {
-                                            input.setError(error.getMessage());
+                                            inputLayout.setError(error.getMessage());
                                         }
                                     });
                 });
@@ -185,26 +189,34 @@ public final class MainActivity extends ThemedActivity {
         try {
             startActivityForResult(intent, requestCode);
         } catch (android.content.ActivityNotFoundException e) {
-            Ui.dialog(this)
+            Ui.dialog(this, R.drawable.ic_error)
+                    .setTitle(R.string.image_picker_unavailable_title)
                     .setMessage(R.string.image_picker_unavailable)
-                    .setPositiveButton("OK", null)
+                    .setPositiveButton(android.R.string.ok, null)
                     .show();
         }
     }
 
     private void addMediaSection(LinearLayout page) {
-        LinearLayout media = Ui.sectionGroup(this, page, R.id.section_media, R.string.section_media);
+        LinearLayout media =
+                Ui.sectionGroup(this, page, R.id.section_media, R.string.section_media);
         LinearLayout formatHeader = new LinearLayout(this);
         formatHeader.setOrientation(LinearLayout.HORIZONTAL);
         formatHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView formatTitle = Ui.text(this, getString(R.string.format_title), 17, Ui.INK, true);
+        TextView formatTitle = Ui.text(this, getString(R.string.format_title), Ui.Type.TITLE_MEDIUM, Ui.INK);
         formatHeader.addView(formatTitle, new LinearLayout.LayoutParams(0, -2, 1f));
         Settings.Format currentFormat = Settings.getFormat(this);
-        TextView rule = Ui.pill(this, getString(R.string.processor_rule, currentFormat.name()), true);
+        TextView rule =
+                Ui.pill(
+                        this,
+                        getString(R.string.processor_rule, currentFormat.name()),
+                        Ui.Tone.ACCENT,
+                        0);
         formatHeader.addView(rule);
         media.addView(formatHeader);
         Ui.gap(this, media, 6);
-        media.addView(Ui.text(this, getString(R.string.format_subtitle), 13, Ui.MUTED, false));
+        media.addView(
+                Ui.text(this, getString(R.string.format_subtitle), Ui.Type.BODY_MEDIUM, Ui.MUTED));
         Ui.gap(this, media, 12);
 
         MaterialButtonToggleGroup formatGroup =
@@ -225,7 +237,12 @@ public final class MainActivity extends ThemedActivity {
                                     ? Settings.Format.JPEG
                                     : Settings.Format.PNG;
                     Settings.setFormat(this, selected);
-                    rule.setText(getString(R.string.processor_rule, selected.name()));
+                    Ui.stylePill(
+                            this,
+                            rule,
+                            getString(R.string.processor_rule, selected.name()),
+                            Ui.Tone.ACCENT,
+                            0);
                     rule.announceForAccessibility("Default saved: " + selected.name());
                 });
         media.addView(formatGroup, new LinearLayout.LayoutParams(-1, -2));
@@ -294,7 +311,7 @@ public final class MainActivity extends ThemedActivity {
         String[] labels =
                 java.util.Arrays.stream(options).map(q -> q.label).toArray(String[]::new);
         int selected = Settings.getImageQuality(this).ordinal();
-        Ui.dialog(this)
+        Ui.dialog(this, R.drawable.ic_image)
                 .setTitle(R.string.image_quality_title)
                 .setSingleChoiceItems(
                         labels,
@@ -314,7 +331,7 @@ public final class MainActivity extends ThemedActivity {
         String[] labels =
                 java.util.Arrays.stream(options).map(q -> q.label).toArray(String[]::new);
         int selected = Settings.getVideoQuality(this).ordinal();
-        Ui.dialog(this)
+        Ui.dialog(this, R.drawable.ic_tune)
                 .setTitle(R.string.default_video_quality)
                 .setSingleChoiceItems(
                         labels,
@@ -339,14 +356,15 @@ public final class MainActivity extends ThemedActivity {
     }
 
     private void addAddonSection(LinearLayout page) {
-        LinearLayout addon = Ui.sectionGroup(this, page, R.id.section_addon, R.string.section_addon);
+        LinearLayout addon =
+                Ui.sectionGroup(this, page, R.id.section_addon, R.string.section_addon);
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(
-                Ui.text(this, "Video links", 17, Ui.INK, true),
+                Ui.text(this, getString(R.string.video_links_title), Ui.Type.TITLE_MEDIUM, Ui.INK),
                 new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView badge = Ui.pill(this, "", true);
+        TextView badge = Ui.pill(this, "", Ui.Tone.NEUTRAL, 0);
         badge.setId(R.id.addon_status_badge);
         top.addView(badge);
         addon.addView(top);
@@ -354,14 +372,13 @@ public final class MainActivity extends ThemedActivity {
         addon.addView(
                 Ui.text(
                         this,
-                        "Download a video, then send it straight to another app. Up to 256 MB per"
-                                + " video.",
-                        13,
-                        Ui.MUTED,
-                        false));
+                        getString(R.string.video_links_description),
+                        Ui.Type.BODY_MEDIUM,
+                        Ui.MUTED));
         Ui.gap(this, addon, 14);
 
-        Button openTools = Ui.button(this, R.string.video_tools, false);
+        Button openTools =
+                Ui.button(this, R.string.video_tools, Ui.ButtonStyle.TONAL, R.drawable.ic_download);
         openTools.setId(R.id.video_downloads);
         openTools.setOnClickListener(
                 v -> {
@@ -372,26 +389,27 @@ public final class MainActivity extends ThemedActivity {
                 });
         addon.addView(openTools, new LinearLayout.LayoutParams(-1, -2));
 
-        Button getAddon = Ui.button(this, R.string.install_video_title, false);
+        Button getAddon =
+                Ui.button(
+                        this,
+                        R.string.install_video_title,
+                        Ui.ButtonStyle.FILLED,
+                        R.drawable.ic_download);
         getAddon.setOnClickListener(v -> VideoAddon.prompt(this, null));
         addon.addView(getAddon, new LinearLayout.LayoutParams(-1, -2));
 
         refreshAddon =
                 () -> {
                     boolean installed = VideoAddon.available(this);
-                    badge.setText(
-                            installed
-                                    ? R.string.addon_status_installed
-                                    : R.string.addon_status_missing);
-                    badge.setBackground(
-                            Ui.shape(
-                                    this,
+                    Ui.stylePill(
+                            this,
+                            badge,
+                            getString(
                                     installed
-                                            ? R.color.accent_container
-                                            : R.color.surface_container_high,
-                                    999));
-                    badge.setTextColor(
-                            getColor(installed ? R.color.on_accent_container : R.color.muted));
+                                            ? R.string.addon_status_installed
+                                            : R.string.addon_status_missing),
+                            installed ? Ui.Tone.ACCENT : Ui.Tone.NEUTRAL,
+                            installed ? R.drawable.ic_check : 0);
                     openTools.setVisibility(installed ? View.VISIBLE : View.GONE);
                     getAddon.setVisibility(installed ? View.GONE : View.VISIBLE);
                 };
@@ -400,7 +418,8 @@ public final class MainActivity extends ThemedActivity {
 
     private void addAppInfoSection(LinearLayout page) {
         LinearLayout appInfo = Ui.sectionGroup(this, page, R.id.section_app, R.string.section_app);
-        appInfo.addView(Ui.text(this, getString(R.string.appearance_title), 16, Ui.INK, true));
+        appInfo.addView(
+                Ui.text(this, getString(R.string.appearance_title), Ui.Type.TITLE_MEDIUM, Ui.INK));
         Ui.gap(this, appInfo, 10);
         MaterialButtonToggleGroup themeGroup =
                 Ui.toggleGroup(
@@ -425,13 +444,31 @@ public final class MainActivity extends ThemedActivity {
                 });
         appInfo.addView(themeGroup, new LinearLayout.LayoutParams(-1, -2));
 
+        if (Settings.isDynamicColorAvailable()) {
+            Ui.divider(this, appInfo);
+            Ui.switchRow(
+                    this,
+                    appInfo,
+                    R.id.dynamic_color_switch,
+                    getString(R.string.dynamic_color_title),
+                    getString(R.string.dynamic_color_subtitle),
+                    Settings.isDynamicColor(this),
+                    (button, checked) -> {
+                        if (checked != Settings.isDynamicColor(this)) {
+                            Settings.setDynamicColor(this, checked);
+                            recreate();
+                        }
+                    });
+        }
+
         Ui.divider(this, appInfo);
 
         addHelpDisclosure(appInfo);
 
         Ui.divider(this, appInfo);
 
-        Button about = Ui.button(this, R.string.about_button, false);
+        Button about =
+                Ui.button(this, R.string.about_button, Ui.ButtonStyle.OUTLINED, R.drawable.ic_info);
         about.setId(R.id.about_button);
         about.setOnClickListener(v -> startActivity(new Intent(this, AboutActivity.class)));
         appInfo.addView(about, new LinearLayout.LayoutParams(-1, -2));
@@ -444,61 +481,84 @@ public final class MainActivity extends ThemedActivity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setClickable(true);
         header.setFocusable(true);
-        header.setMinimumHeight(Ui.dp(this, 52));
-        header.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+        header.setMinimumHeight(Ui.dp(this, 56));
+        header.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10));
+        header.setBackground(
+                new RippleDrawable(Ui.rippleColor(this), null, Ui.shapeAttr(this, Ui.INK, 12)));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(Ui.text(this, getString(R.string.help_title), 15, Ui.INK, true));
-        TextView hint = Ui.text(this, getString(R.string.help_subtitle), 13, Ui.MUTED, false);
+        labels.addView(Ui.text(this, getString(R.string.help_title), Ui.Type.TITLE_MEDIUM, Ui.INK));
+        TextView hint =
+                Ui.text(this, getString(R.string.help_subtitle), Ui.Type.BODY_MEDIUM, Ui.MUTED);
         labels.addView(hint);
-        header.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        labelParams.setMarginEnd(Ui.dp(this, 12));
+        header.addView(labels, labelParams);
 
         ImageView chevron = new ImageView(this);
-        chevron.setImageResource(R.drawable.ic_chevron_down);
-        chevron.setColorFilter(getColor(Ui.MUTED));
+        chevron.setImageDrawable(Ui.tintedIcon(this, R.drawable.ic_chevron_down, Ui.MUTED));
         chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        header.addView(chevron, new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
-        appInfo.addView(header);
+        header.addView(chevron, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+        appInfo.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout content = new LinearLayout(this);
         content.setId(R.id.help_content);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setVisibility(View.GONE);
-        content.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 4));
-        content.addView(Ui.text(this, getString(R.string.help_details), 13, Ui.MUTED, false));
-        appInfo.addView(content);
+        content.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        Ui.callout(
+                this,
+                content,
+                View.NO_ID,
+                R.drawable.ic_info,
+                null,
+                getString(R.string.help_details),
+                Ui.Tone.INFO);
+        appInfo.addView(content, new LinearLayout.LayoutParams(-1, -2));
 
         header.setOnClickListener(
                 v -> {
                     boolean expand = content.getVisibility() != View.VISIBLE;
                     content.setVisibility(expand ? View.VISIBLE : View.GONE);
-                    chevron.setRotation(expand ? 180f : 0f);
+                    chevron.animate().rotation(expand ? 180f : 0f).setDuration(200).start();
                     hint.setText(
                             expand ? R.string.help_subtitle_expanded : R.string.help_subtitle);
                 });
     }
 
     private void showVideoAddon(LinearLayout page) {
-        LinearLayout addon = Ui.sectionGroup(this, page, R.id.section_addon, R.string.section_addon);
+        LinearLayout addon =
+                Ui.sectionGroup(this, page, R.id.section_addon, R.string.section_addon);
         LinearLayout badgeRow = new LinearLayout(this);
         badgeRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView badge = Ui.pill(this, getString(R.string.addon_status_builtin), true);
+        TextView badge =
+                Ui.pill(
+                        this,
+                        getString(R.string.addon_status_builtin),
+                        Ui.Tone.ACCENT,
+                        R.drawable.ic_check);
         badge.setId(R.id.addon_status_badge);
         badgeRow.addView(badge);
         addon.addView(badgeRow);
         Ui.gap(this, addon, 12);
-        Ui.heading(this, addon, "Ready for video", "Your video tools are installed.");
-        addon.addView(
-                Ui.text(
-                        this,
-                        "Share a video link to the main MiddleShare app to download it and choose a"
-                                + " destination. Keep both apps installed.",
-                        15,
-                        Ui.MUTED,
-                        false));
-        Ui.gap(this, addon, 14);
-        Button downloads = Ui.button(this, R.string.view_downloads, true);
+        Ui.heading(
+                this,
+                addon,
+                getString(R.string.ready_for_video_title),
+                getString(R.string.ready_for_video_subtitle));
+        Ui.callout(
+                this,
+                addon,
+                View.NO_ID,
+                R.drawable.ic_info,
+                null,
+                getString(R.string.ready_for_video_body),
+                Ui.Tone.ACCENT);
+        Ui.gap(this, addon, 16);
+        Button downloads =
+                Ui.button(
+                        this, R.string.view_downloads, Ui.ButtonStyle.FILLED, R.drawable.ic_download);
         downloads.setId(R.id.video_downloads);
         downloads.setOnClickListener(
                 v ->
@@ -509,7 +569,12 @@ public final class MainActivity extends ThemedActivity {
                                                 ShareIdentity.VIDEO_TRANSFERS_ACTIVITY_CLASS)));
         addon.addView(downloads, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(this, addon, 8);
-        Button notifications = Ui.button(this, R.string.transfer_notification_settings, false);
+        Button notifications =
+                Ui.button(
+                        this,
+                        R.string.transfer_notification_settings,
+                        Ui.ButtonStyle.OUTLINED,
+                        R.drawable.ic_tune);
         notifications.setOnClickListener(
                 v ->
                         startActivity(
@@ -555,7 +620,7 @@ public final class MainActivity extends ThemedActivity {
                             .setType("image/*")
                             .putExtra(Intent.EXTRA_STREAM, data.getData())
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            share.setClipData(android.content.ClipData.newRawUri("Image", data.getData()));
+            share.setClipData(ClipData.newRawUri("Image", data.getData()));
             startActivity(share);
         } else if (requestCode == REQUEST_SAVE_IMAGE
                 && resultCode == RESULT_OK
@@ -587,13 +652,11 @@ public final class MainActivity extends ThemedActivity {
                                     processed.file.delete();
                                     runOnUiThread(
                                             () ->
-                                                    Toast.makeText(
-                                                                    this,
-                                                                    getString(
-                                                                            R.string.saved_to_device,
-                                                                            folder),
-                                                                    Toast.LENGTH_LONG)
-                                                            .show());
+                                                    Ui.snackbar(
+                                                            this,
+                                                            getString(
+                                                                    R.string.saved_to_device,
+                                                                    folder)));
                                 } else {
                                     SharedFile ready = processed;
                                     runOnUiThread(
@@ -616,11 +679,8 @@ public final class MainActivity extends ThemedActivity {
                                                         error) {
                                                     ready.file.delete();
                                                     pendingSaveImage = null;
-                                                    Toast.makeText(
-                                                                    this,
-                                                                    R.string.save_failed,
-                                                                    Toast.LENGTH_LONG)
-                                                            .show();
+                                                    Ui.snackbar(
+                                                            this, getString(R.string.save_failed));
                                                 }
                                             });
                                 }
@@ -630,10 +690,7 @@ public final class MainActivity extends ThemedActivity {
                                         error.getMessage() == null
                                                 ? getString(R.string.save_failed)
                                                 : error.getMessage();
-                                runOnUiThread(
-                                        () ->
-                                                Toast.makeText(this, message, Toast.LENGTH_LONG)
-                                                        .show());
+                                runOnUiThread(() -> Ui.snackbar(this, message));
                             }
                         });
     }
@@ -653,20 +710,10 @@ public final class MainActivity extends ThemedActivity {
                             try {
                                 DeviceSaver.copyToUri(app, file, targetUri);
                                 runOnUiThread(
-                                        () ->
-                                                Toast.makeText(
-                                                                this,
-                                                                R.string.saved_generic,
-                                                                Toast.LENGTH_LONG)
-                                                        .show());
+                                        () -> Ui.snackbar(this, getString(R.string.saved_generic)));
                             } catch (IOException error) {
                                 runOnUiThread(
-                                        () ->
-                                                Toast.makeText(
-                                                                this,
-                                                                R.string.save_failed,
-                                                                Toast.LENGTH_LONG)
-                                                        .show());
+                                        () -> Ui.snackbar(this, getString(R.string.save_failed)));
                             } finally {
                                 file.file.delete();
                             }

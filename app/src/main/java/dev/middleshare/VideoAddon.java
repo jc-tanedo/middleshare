@@ -114,7 +114,8 @@ final class VideoAddon {
             String version,
             String... deviceAbis) {
         String download = downloadsUrl(debug, version, deviceAbis);
-        var dialog = Ui.dialog(activity).setTitle(R.string.install_video_title);
+        var dialog =
+                Ui.dialog(activity, R.drawable.ic_download).setTitle(R.string.install_video_title);
         if (!debug && !version.contains("-")) {
             dialog.setItems(
                     new CharSequence[] {

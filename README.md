@@ -16,7 +16,7 @@ MiddleShare sits between Android's share sheet and your destination app. Convert
 
 - **Small by default.** Native Java, Android image codecs, and Material 3 UI components (shrunk with R8), with no video runtimes in the main app.
 - **Video & audio when you need it.** An optional add-on brings yt-dlp and FFmpeg, with video/audio quality presets, per-site preferences, in-session retry, and clean-link fallback.
-- **Fits your phone.** Grouped Material 3 settings with progressive disclosure, compact share drawers, a Nord-inspired dark theme, and a Sage light theme that follow your device settings.
+- **Fits your phone.** Grouped Material 3 settings with progressive disclosure, tonal callouts, swipeable bottom-sheet drawers, edge-to-edge system bars, a Nord-inspired dark theme, a Sage light theme, and optional Android 12+ dynamic wallpaper colors.
 
 ## Download
 
@@ -45,7 +45,7 @@ Android may ask you to allow installation from your browser or file manager. Eac
 2. WebP, HEIC, and AVIF convert using your saved format, quality preset, metadata-stripping, and **Keep animated WebP moving** preferences. For a video link, choose a quality preset (**Best**, **Mobile**, **Standard**, **Full**, **Audio only**, or **Custom**), optionally check **Remember for `<site>`** to save a preset or **Clean link only** rule, and tap **Download video** / **Download audio**, or tap **Share clean link** to share the URL with tracking parameters removed.
 3. Pick the app that should receive the file, or save converted images (`Pictures/MiddleShare`) and downloaded video/audio (`Movies/MiddleShare` / `Music/MiddleShare`) to your device. The video drawer stays open by default. Tap **Minimize** to continue in the background, then tap **Finished** to share or save.
 
-Open MiddleShare to configure up to 4 **Favorite** apps, try or save a converted image, paste a link from your clipboard, pick **JPEG or PNG**, choose **Image quality & size**, toggle **Strip photo metadata** or **Keep animated WebP moving**, set default video/audio quality, manage per-site overrides (including **Clean link only**), expand **How MiddleShare works**, or change the theme. **Custom** loads formats only when selected.
+Open MiddleShare to configure up to 4 **Favorite** apps, try or save a converted image, paste a link from your clipboard, pick **JPEG or PNG**, choose **Image quality & size**, toggle **Strip photo metadata** or **Keep animated WebP moving**, set default video/audio quality, manage per-site overrides (including **Clean link only**), expand **How MiddleShare works**, switch themes, or enable **Dynamic colors** on Android 12+. **Custom** loads formats only when selected.
 
 Choose up to 4 **Favorite** apps in settings to enable **MiddleShare Favorite** (primary destination) plus Android Direct Share shortcuts for each saved app. Images go straight to that app after processing; video links use the saved quality (or clean-link-only rule) and destination. Custom video quality still asks you to choose a format.
 

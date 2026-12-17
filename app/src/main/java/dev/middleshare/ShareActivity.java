@@ -46,7 +46,7 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
                                 .setData(uri)
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
             } catch (RuntimeException invalid) {
-                Toast.makeText(this, "Share one readable video attachment.", Toast.LENGTH_LONG)
+                Toast.makeText(this, R.string.share_video_attachment_error, Toast.LENGTH_LONG)
                         .show();
             }
             finish();
@@ -208,14 +208,14 @@ public class ShareActivity extends SheetActivity implements ConversionJob.Listen
             return;
         }
         if (result.outputs.isEmpty()) {
-            ui.showError(this, "There are no files to share.", v -> cancelShare());
+            ui.showError(this, getString(R.string.share_no_files), v -> cancelShare());
             return;
         }
         OutgoingShareDispatcher.Outcome outcome =
                 OutgoingShareDispatcher.dispatch(
                         this, result.outputs, destination, null, REQUEST_SHARE);
         if (outcome == OutgoingShareDispatcher.Outcome.FAILED) {
-            ui.showError(this, "No app is available to receive this file.", v -> cancelShare());
+            ui.showError(this, getString(R.string.share_no_receiver), v -> cancelShare());
             return;
         }
         if (outcome == OutgoingShareDispatcher.Outcome.CHOOSER) destination = null;

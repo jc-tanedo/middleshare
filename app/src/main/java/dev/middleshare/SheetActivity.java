@@ -7,4 +7,9 @@ abstract class SheetActivity extends ThemedActivity {
         super.onStart();
         Ui.layoutSheet(this);
     }
+
+    @Override
+    protected boolean usesEdgeToEdge() {
+        return false;
+    }
 }
