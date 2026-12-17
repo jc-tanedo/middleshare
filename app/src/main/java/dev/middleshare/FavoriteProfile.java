@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 
@@ -70,7 +71,9 @@ final class FavoriteProfile {
         VideoQuality preset = video(context, target);
         return images(context, target).label
                 + " · "
-                + (preset == null ? "Use video default" : preset.label);
+                + (preset == null
+                        ? context.getString(R.string.favorite_profile_use_video_default)
+                        : preset.label);
     }
 
     static void edit(Activity activity, ComponentName target, Runnable changed) {
@@ -81,31 +84,39 @@ final class FavoriteProfile {
         List<String> imageChoices = new ArrayList<>();
         for (Images image : Images.values()) imageChoices.add(image.label);
         Spinner image =
-                choice(activity, form, "Images", imageChoices, images(activity, target).ordinal());
+                choice(
+                        activity,
+                        form,
+                        activity.getString(R.string.favorite_profile_images),
+                        imageChoices,
+                        images(activity, target).ordinal());
+        Ui.gap(activity, form, 14);
         List<String> videoChoices = new ArrayList<>();
-        videoChoices.add("Use video default");
+        videoChoices.add(activity.getString(R.string.favorite_profile_use_video_default));
         for (VideoQuality quality : VideoQuality.values()) videoChoices.add(quality.label);
         VideoQuality saved = video(activity, target);
         Spinner video =
                 choice(
                         activity,
                         form,
-                        "Video links",
+                        activity.getString(R.string.favorite_profile_video),
                         videoChoices,
                         saved == null ? 0 : saved.ordinal() + 1);
-        form.addView(
-                Ui.text(
-                        activity,
-                        "Saved site rules take priority for links.",
-                        14,
-                        Ui.MUTED,
-                        false));
-        Ui.dialog(activity)
+        Ui.gap(activity, form, 16);
+        Ui.callout(
+                activity,
+                form,
+                View.NO_ID,
+                R.drawable.ic_info,
+                null,
+                activity.getString(R.string.favorite_profile_note),
+                Ui.Tone.INFO);
+        Ui.dialog(activity, R.drawable.ic_tune)
                 .setTitle(ShareDestinations.label(activity, target))
                 .setView(form)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(
-                        "Save profile",
+                        R.string.favorite_profile_save,
                         (dialog, which) -> {
                             int position = video.getSelectedItemPosition();
                             save(
@@ -124,10 +135,11 @@ final class FavoriteProfile {
             String label,
             List<String> choices,
             int selected) {
-        form.addView(Ui.text(activity, label, 15, Ui.INK, true));
+        form.addView(Ui.text(activity, label, Ui.Type.TITLE_SMALL, Ui.INK));
+        Ui.gap(activity, form, 6);
         Spinner spinner = Ui.picker(activity, choices.toArray(new String[0]), label);
         spinner.setSelection(selected);
-        form.addView(spinner, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 52)));
+        form.addView(spinner, new LinearLayout.LayoutParams(-1, -2));
         return spinner;
     }
 }

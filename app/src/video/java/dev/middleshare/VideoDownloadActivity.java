@@ -121,7 +121,7 @@ public class VideoDownloadActivity extends SheetActivity
                 } catch (RuntimeException error) {
                     ui.showError(
                             this,
-                            "The video download could not start. Please try again.",
+                            getString(R.string.video_download_start_failed),
                             v -> cancelShare());
                 }
                 break;
@@ -189,7 +189,7 @@ public class VideoDownloadActivity extends SheetActivity
             return;
         }
         if (snapshot.outputs.isEmpty()) {
-            ui.showError(this, "There are no files to share.", v -> cancelShare());
+            ui.showError(this, getString(R.string.share_no_files), v -> cancelShare());
             return;
         }
         if (snapshot.editBeforeShare && !snapshot.isAudio()) {
@@ -206,7 +206,7 @@ public class VideoDownloadActivity extends SheetActivity
                         VideoShareReceiver.callback(this, transferId),
                         REQUEST_SHARE);
         if (outcome == OutgoingShareDispatcher.Outcome.FAILED) {
-            ui.showError(this, "No app is available to receive this file.", v -> cancelShare());
+            ui.showError(this, getString(R.string.share_no_receiver), v -> cancelShare());
             return;
         }
         if (outcome == OutgoingShareDispatcher.Outcome.TARGETED) {

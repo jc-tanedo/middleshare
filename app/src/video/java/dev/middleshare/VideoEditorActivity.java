@@ -4,15 +4,38 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Outline;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
-import android.widget.*;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.VideoView;
 
-import java.io.*;
+import androidx.annotation.NonNull;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.slider.Slider;
+import com.google.android.material.textfield.TextInputLayout;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -25,9 +48,12 @@ public final class VideoEditorActivity extends ThemedActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout page, form;
     private TextView status, range;
+    private LinearProgressIndicator loadingProgress;
+    private Ui.Callout readyCallout;
+    private TextInputLayout limitLayout;
     private EditText limit;
-    private SeekBar start, end;
-    private CheckBox mute;
+    private Slider start, end;
+    private MaterialSwitch mute;
     private Button export;
     private VideoView player;
     private ImageView poster;
@@ -49,17 +75,46 @@ public final class VideoEditorActivity extends ThemedActivity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        page = Ui.screen(this);
-        page.addView(Ui.text(this, "Edit video", 26, Ui.INK, true));
-        status = Ui.text(this, "Opening video…", 15, Ui.MUTED, false);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 28));
+        scroll.addView(page, new ViewGroup.LayoutParams(-1, -2));
+
+        Ui.toolbarScreen(this, getString(R.string.edit_video_title), scroll, this::finish);
+
+        status = Ui.text(this, getString(R.string.opening_video), Ui.Type.BODY_MEDIUM, Ui.MUTED);
         page.addView(status);
-        Ui.gap(this, page, 12);
+        Ui.gap(this, page, 10);
+
+        loadingProgress = Ui.progressIndicator(this);
+        loadingProgress.setId(R.id.clip_progress);
+        page.addView(loadingProgress, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(this, page, 14);
+
         form = Ui.card(this, page);
         ((View) form.getParent()).setVisibility(View.GONE);
-        Button cancel = Ui.button(this, R.string.cancel, false);
+
+        readyCallout =
+                Ui.callout(
+                        this,
+                        page,
+                        View.NO_ID,
+                        R.drawable.ic_check,
+                        null,
+                        "",
+                        Ui.Tone.ACCENT);
+        readyCallout.card.setVisibility(View.GONE);
+
+        Ui.gap(this, page, 12);
+        Button cancel = Ui.button(this, R.string.cancel, Ui.ButtonStyle.OUTLINED);
         cancel.setId(R.id.cancel_export);
         cancel.setOnClickListener(v -> finish());
-        page.addView(cancel);
+        page.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
+
         Uri uri = getIntent().getData();
         work = new File(getCacheDir(), "video-" + UUID.randomUUID());
         running =
@@ -117,7 +172,7 @@ public final class VideoEditorActivity extends ThemedActivity {
                                             if (!closed && !isFinishing()) controls(frame, state);
                                         });
                             } catch (IOException | RuntimeException error) {
-                                message("Could not open video. " + detail(error));
+                                showLoadError("Could not open video. " + detail(error));
                             }
                         });
     }
@@ -140,91 +195,139 @@ public final class VideoEditorActivity extends ThemedActivity {
     }
 
     private void controls(Bitmap frame, Bundle state) {
+        loadingProgress.setVisibility(View.GONE);
+        status.setTextColor(Ui.color(this, Ui.MUTED));
         status.setText(
-                String.format(
-                        Locale.getDefault(),
-                        "%s  ·  %.1f seconds",
+                getString(
+                        R.string.video_meta_format,
                         android.text.format.Formatter.formatShortFileSize(this, input.length()),
                         duration / 1000d));
         ((View) form.getParent()).setVisibility(View.VISIBLE);
+
         FrameLayout preview = new FrameLayout(this);
-        form.addView(preview, new LinearLayout.LayoutParams(-1, Ui.dp(this, 160)));
+        preview.setBackgroundColor(
+                Ui.color(this, com.google.android.material.R.attr.colorSurfaceContainerHighest));
+        preview.setClipToOutline(true);
+        preview.setOutlineProvider(
+                new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(
+                                0, 0, view.getWidth(), view.getHeight(), Ui.dp(view.getContext(), 12));
+                    }
+                });
+        form.addView(preview, new LinearLayout.LayoutParams(-1, Ui.dp(this, 180)));
+
         player = new VideoView(this);
-        preview.addView(player, new FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER));
+        preview.addView(player, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         player.setVisibility(View.GONE);
         poster = new ImageView(this);
         poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
         poster.setImageBitmap(frame);
-        preview.addView(poster);
-        Button play = Ui.button(this, "Preview selection", false);
-        form.addView(play);
+        preview.addView(poster, new FrameLayout.LayoutParams(-1, -1));
+
+        Ui.gap(this, form, 14);
+        Button play =
+                Ui.button(
+                        this,
+                        R.string.preview_selection,
+                        Ui.ButtonStyle.TONAL,
+                        R.drawable.ic_play);
+        form.addView(play, new LinearLayout.LayoutParams(-1, -2));
         play.setOnClickListener(v -> previewSelection());
-        range = Ui.text(this, "", 16, Ui.INK, true);
+
+        Ui.gap(this, form, 16);
+        range = Ui.text(this, "", Ui.Type.TITLE_MEDIUM, Ui.INK);
+        range.setFontFeatureSettings("tnum");
         form.addView(range);
-        start = slider("Start", R.id.clip_start);
-        end = slider("End", R.id.clip_end);
-        end.setProgress(state == null ? duration : state.getInt("end", duration));
-        start.setProgress(state == null ? 0 : state.getInt("start", 0));
+        Ui.gap(this, form, 8);
+
+        start = slider(getString(R.string.clip_start_label), R.id.clip_start);
+        Ui.gap(this, form, 6);
+        end = slider(getString(R.string.clip_end_label), R.id.clip_end);
+        int savedEnd = state == null ? duration : state.getInt("end", duration);
+        int savedStart = state == null ? 0 : state.getInt("start", 0);
+        end.setValue(Math.max(1f, Math.min(duration, savedEnd)));
+        start.setValue(Math.max(0f, Math.min(end.getValue() - 1f, savedStart)));
         updateRange();
-        mute = new CheckBox(this);
-        mute.setId(R.id.clip_mute);
-        mute.setText("Mute audio");
-        mute.setChecked(state != null && state.getBoolean("mute"));
-        mute.setOnCheckedChangeListener(
-                (button, checked) -> {
-                    if (playing != null) playing.setVolume(checked ? 0 : 1, checked ? 0 : 1);
-                });
-        form.addView(mute);
-        form.addView(Ui.text(this, "Maximum file size (MiB)", 15, Ui.INK, true));
-        limit = new EditText(this);
-        limit.setId(R.id.clip_limit);
-        limit.setInputType(InputType.TYPE_CLASS_NUMBER);
-        limit.setSingleLine(true);
-        limit.setContentDescription("Maximum file size in MiB");
+
+        Ui.divider(this, form);
+
+        mute =
+                Ui.switchRow(
+                        this,
+                        form,
+                        R.id.clip_mute,
+                        getString(R.string.mute_audio),
+                        null,
+                        state != null && state.getBoolean("mute"),
+                        (button, checked) -> {
+                            if (playing != null) playing.setVolume(checked ? 0 : 1, checked ? 0 : 1);
+                        });
+
+        Ui.gap(this, form, 14);
+        limitLayout =
+                Ui.textField(
+                        this,
+                        R.id.clip_limit_layout,
+                        R.id.clip_limit,
+                        getString(R.string.max_file_size_label),
+                        getString(R.string.max_file_size_helper),
+                        InputType.TYPE_CLASS_NUMBER);
+        limit = limitLayout.findViewById(R.id.clip_limit);
         limit.setText(state == null ? "10" : state.getString("limit", "10"));
-        form.addView(limit);
-        export = Ui.button(this, "Export MP4", true);
+        form.addView(limitLayout, new LinearLayout.LayoutParams(-1, -2));
+
+        Ui.gap(this, form, 16);
+        export =
+                Ui.button(
+                        this, R.string.export_mp4, Ui.ButtonStyle.FILLED, R.drawable.ic_tune);
         export.setId(R.id.clip_export);
         export.setOnClickListener(v -> beginExport());
-        form.addView(export);
+        form.addView(export, new LinearLayout.LayoutParams(-1, -2));
+
         page.setFocusableInTouchMode(true);
         page.requestFocus();
     }
 
-    private SeekBar slider(String label, int id) {
-        form.addView(Ui.text(this, label, 14, Ui.MUTED, false));
-        SeekBar bar = new SeekBar(this);
+    private Slider slider(String label, int id) {
+        form.addView(Ui.text(this, label, Ui.Type.LABEL_MEDIUM, Ui.MUTED));
+        Slider bar = new Slider(this);
         bar.setId(id);
         bar.setContentDescription(label + " of clip");
-        bar.setMax(duration);
-        form.addView(bar);
-        bar.setOnSeekBarChangeListener(
-                new SeekBar.OnSeekBarChangeListener() {
-                    public void onStartTrackingTouch(SeekBar s) {
+        bar.setValueFrom(0f);
+        bar.setValueTo(Math.max(1f, duration));
+        bar.setLabelFormatter(
+                value -> String.format(Locale.getDefault(), "%.1fs", value / 1000f));
+        bar.addOnSliderTouchListener(
+                new Slider.OnSliderTouchListener() {
+                    @Override
+                    public void onStartTrackingTouch(@NonNull Slider s) {
                         stopPreview();
                     }
 
-                    public void onStopTrackingTouch(SeekBar s) {}
-
-                    public void onProgressChanged(SeekBar s, int progress, boolean user) {
-                        if (start == null || end == null) return;
-                        if (user && start.getProgress() >= end.getProgress()) {
-                            if (s == start) start.setProgress(Math.max(0, end.getProgress() - 1));
-                            else end.setProgress(Math.min(duration, start.getProgress() + 1));
-                        }
-                        updateRange();
-                    }
+                    @Override
+                    public void onStopTrackingTouch(@NonNull Slider s) {}
                 });
+        bar.addOnChangeListener(
+                (s, value, fromUser) -> {
+                    if (start == null || end == null) return;
+                    if (fromUser && start.getValue() >= end.getValue()) {
+                        if (s == start) start.setValue(Math.max(0f, end.getValue() - 1f));
+                        else end.setValue(Math.min(duration, start.getValue() + 1f));
+                    }
+                    updateRange();
+                });
+        form.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         return bar;
     }
 
     private void updateRange() {
         range.setText(
-                String.format(
-                        Locale.getDefault(),
-                        "Clip   %.2f – %.2f s",
-                        start.getProgress() / 1000d,
-                        end.getProgress() / 1000d));
+                getString(
+                        R.string.clip_range_format,
+                        start.getValue() / 1000d,
+                        end.getValue() / 1000d));
     }
 
     private void previewSelection() {
@@ -236,7 +339,7 @@ public final class VideoEditorActivity extends ThemedActivity {
                     playing = mp;
                     float volume = mute.isChecked() ? 0 : 1;
                     mp.setVolume(volume, volume);
-                    player.seekTo(start.getProgress());
+                    player.seekTo(Math.round(start.getValue()));
                     player.start();
                     player.postDelayed(checkEnd, 80);
                 });
@@ -244,7 +347,7 @@ public final class VideoEditorActivity extends ThemedActivity {
         player.setOnErrorListener(
                 (mp, what, extra) -> {
                     stopPreview();
-                    status.setText("Preview unavailable for this format. You can still export.");
+                    status.setText(R.string.preview_unavailable);
                     return true;
                 });
         player.setVideoPath(input.getPath());
@@ -253,7 +356,7 @@ public final class VideoEditorActivity extends ThemedActivity {
     private final Runnable checkEnd =
             new Runnable() {
                 public void run() {
-                    if (player.getCurrentPosition() >= end.getProgress()) stopPreview();
+                    if (player.getCurrentPosition() >= Math.round(end.getValue())) stopPreview();
                     else player.postDelayed(this, 80);
                 }
             };
@@ -270,17 +373,20 @@ public final class VideoEditorActivity extends ThemedActivity {
     private void beginExport() {
         int size;
         try {
-            size = Integer.parseInt(limit.getText().toString());
+            size = Integer.parseInt(limit.getText().toString().trim());
             if (size < 1 || size > VideoExport.MAX_MIB) throw new NumberFormatException();
         } catch (NumberFormatException invalid) {
-            limit.setError("Enter 1–256 MiB");
+            limitLayout.setError(getString(R.string.max_file_size_error));
             return;
         }
         stopPreview();
-        int from = start.getProgress(), to = end.getProgress();
+        int from = Math.round(start.getValue());
+        int to = Math.round(end.getValue());
         boolean silent = mute.isChecked();
         ((View) form.getParent()).setVisibility(View.GONE);
-        status.setText("Preparing MP4…");
+        loadingProgress.setVisibility(View.VISIBLE);
+        status.setTextColor(Ui.color(this, Ui.MUTED));
+        status.setText(R.string.preparing_mp4);
         running =
                 worker.submit(
                         () -> {
@@ -305,14 +411,25 @@ public final class VideoEditorActivity extends ThemedActivity {
                                                 file.file.delete();
                                                 return;
                                             }
+                                            loadingProgress.setVisibility(View.GONE);
+                                            status.setVisibility(View.GONE);
+                                            readyCallout.set(
+                                                    this,
+                                                    Ui.Tone.ACCENT,
+                                                    R.drawable.ic_check,
+                                                    getString(
+                                                            R.string.ready_to_share_format,
+                                                            file.file.length() / 1048576d),
+                                                    null);
+                                            readyCallout.card.setVisibility(View.VISIBLE);
                                             ((Button) findViewById(R.id.cancel_export))
-                                                    .setText("Done");
-                                            status.setText(
-                                                    String.format(
-                                                            Locale.getDefault(),
-                                                            "Ready to share · %.2f MiB",
-                                                            file.file.length() / 1048576d));
-                                            Button share = Ui.button(this, "Share MP4", true);
+                                                    .setText(R.string.done_action);
+                                            Button share =
+                                                    Ui.button(
+                                                            this,
+                                                            R.string.share_mp4,
+                                                            Ui.ButtonStyle.FILLED,
+                                                            R.drawable.ic_share);
                                             String target =
                                                     getIntent()
                                                             .getStringExtra(VideoAddon.DESTINATION);
@@ -329,16 +446,21 @@ public final class VideoEditorActivity extends ThemedActivity {
                                                                     favorite,
                                                                     null,
                                                                     1));
-                                            page.addView(share, page.getChildCount() - 1);
+                                            LinearLayout.LayoutParams shareParams =
+                                                    new LinearLayout.LayoutParams(-1, -2);
+                                            shareParams.bottomMargin = Ui.dp(this, 8);
+                                            page.addView(
+                                                    share, page.getChildCount() - 1, shareParams);
                                         });
                                 success = true;
                             } catch (Exception error) {
-                                message(detail(error));
+                                showLoadError(detail(error));
                                 runOnUiThread(
                                         () -> {
-                                            if (!closed)
+                                            if (!closed) {
                                                 ((View) form.getParent())
                                                         .setVisibility(View.VISIBLE);
+                                            }
                                         });
                             } finally {
                                 if (!success && output != null) output.delete();
@@ -372,10 +494,15 @@ public final class VideoEditorActivity extends ThemedActivity {
                 : "Check the file and available storage.";
     }
 
-    private void message(String text) {
+    private void showLoadError(String text) {
         runOnUiThread(
                 () -> {
-                    if (!closed) status.setText(text);
+                    if (!closed) {
+                        loadingProgress.setVisibility(View.GONE);
+                        status.setVisibility(View.VISIBLE);
+                        status.setTextColor(Ui.color(this, Ui.ERROR));
+                        status.setText(text);
+                    }
                 });
     }
 
@@ -383,8 +510,8 @@ public final class VideoEditorActivity extends ThemedActivity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if (limit == null) return;
-        state.putInt("start", start.getProgress());
-        state.putInt("end", end.getProgress());
+        state.putInt("start", Math.round(start.getValue()));
+        state.putInt("end", Math.round(end.getValue()));
         state.putBoolean("mute", mute.isChecked());
         state.putString("limit", limit.getText().toString());
     }

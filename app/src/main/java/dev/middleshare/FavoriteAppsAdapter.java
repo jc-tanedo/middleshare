@@ -1,6 +1,7 @@
 package dev.middleshare;
 
 import android.app.Activity;
+import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -63,22 +64,26 @@ final class FavoriteAppsAdapter extends BaseAdapter {
                     Ui.dp(activity, 8),
                     Ui.dp(activity, 12));
             setBackground(
-                    new android.graphics.drawable.RippleDrawable(
-                            android.content.res.ColorStateList.valueOf(
-                                    activity.getColor(R.color.ripple)),
-                            Ui.shape(activity, R.color.surface_variant, 20),
-                            null));
+                    new RippleDrawable(
+                            Ui.rippleColor(activity),
+                            Ui.outlinedShape(
+                                    activity,
+                                    com.google.android.material.R.attr.colorSurface,
+                                    com.google.android.material.R.attr.colorOutlineVariant,
+                                    1,
+                                    16),
+                            Ui.shapeAttr(activity, Ui.INK, 16)));
             icon = new ImageView(activity);
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(icon, new LayoutParams(Ui.dp(activity, 40), Ui.dp(activity, 40)));
+            addView(icon, new LayoutParams(Ui.dp(activity, 44), Ui.dp(activity, 44)));
             Ui.gap(activity, this, 8);
-            title = Ui.text(activity, "", 13, Ui.INK, true);
+            title = Ui.text(activity, "", Ui.Type.LABEL_MEDIUM, Ui.INK);
             title.setGravity(Gravity.CENTER);
             title.setMinLines(2);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             addView(title, new LayoutParams(-1, -2));
-            subtitle = Ui.text(activity, "", 12, Ui.MUTED, false);
+            subtitle = Ui.text(activity, "", Ui.Type.BODY_SMALL, Ui.MUTED);
             subtitle.setGravity(Gravity.CENTER);
             subtitle.setMinLines(1);
             subtitle.setMaxLines(1);

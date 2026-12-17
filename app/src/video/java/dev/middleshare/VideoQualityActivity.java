@@ -2,14 +2,21 @@ package dev.middleshare;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.View;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
 import android.widget.TextView;
+
+import androidx.core.widget.TextViewCompat;
+
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.radiobutton.MaterialRadioButton;
 
 /** The format lookup starts only when Custom becomes the selected option. */
 public class VideoQualityActivity extends SheetActivity implements VideoExtractor.FormatLookupListener {
@@ -29,10 +36,12 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
     private boolean notificationPrompted;
     private VideoQuality quality = VideoQuality.BEST;
     private VideoExtractor.FormatLookup lookup;
+    private Ui.Callout formatCallout;
     private TextView status;
     private Spinner formats;
-    private com.google.android.material.checkbox.MaterialCheckBox rememberSite;
-    private android.widget.CheckBox editBeforeShare;
+    private MaterialCardView optionsCard;
+    private MaterialCheckBox rememberSite;
+    private MaterialCheckBox editBeforeShare;
     private Button download;
     private String host;
     private int selectedFormat;
@@ -69,16 +78,28 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             quality = retained.quality;
             selectedFormat = retained.selected;
         }
-        LinearLayout page = Ui.screen(this);
+        LinearLayout page = Ui.sheetScreen(this);
         page.setMinimumWidth(Ui.dp(this, 320));
         page.setMinimumHeight(Ui.dp(this, 320));
-        Ui.handle(this, page);
-        page.addView(Ui.text(this, "Share video", 26, Ui.INK, true));
-        page.addView(Ui.text(this, host == null ? link : host, 14, Ui.MUTED, false));
-        Ui.gap(this, page, 12);
+        Ui.dragHandle(this, page, this::finish);
+
+        page.addView(
+                Ui.text(
+                        this,
+                        getString(R.string.share_video_title),
+                        Ui.Type.HEADLINE_SMALL,
+                        Ui.INK));
+        Ui.gap(this, page, 8);
+        TextView hostPill =
+                Ui.pill(this, host == null ? link : host, Ui.Tone.NEUTRAL, R.drawable.ic_link);
+        hostPill.setMaxLines(1);
+        hostPill.setEllipsize(TextUtils.TruncateAt.END);
+        page.addView(hostPill, new LinearLayout.LayoutParams(-2, -2));
+        Ui.gap(this, page, 10);
+
         RadioGroup choices = new RadioGroup(this);
         for (VideoQuality option : VideoQuality.values()) {
-            RadioButton button = new RadioButton(this);
+            MaterialRadioButton button = new MaterialRadioButton(this);
             button.setId(option == VideoQuality.CUSTOM ? R.id.video_custom : View.generateViewId());
             button.setTag(option);
             button.setText(option.label);
@@ -87,13 +108,25 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             if (option == quality) choices.check(button.getId());
         }
         page.addView(choices);
-        status = Ui.text(this, "", 14, Ui.MUTED, false);
+        Ui.gap(this, page, 4);
+
+        formatCallout =
+                Ui.callout(
+                        this,
+                        page,
+                        R.id.video_format_callout,
+                        R.drawable.ic_info,
+                        null,
+                        "",
+                        Ui.Tone.NEUTRAL);
+        status = formatCallout.body;
         status.setId(R.id.video_format_status);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        page.addView(status);
+        Ui.gap(this, page, 10);
+
         formats = new Spinner(this);
         formats.setId(R.id.video_formats);
-        formats.setContentDescription("Available video formats");
+        formats.setContentDescription(getString(R.string.available_formats_cd));
         Ui.field(this, formats);
         formats.setOnItemSelectedListener(
                 new android.widget.AdapterView.OnItemSelectedListener() {
@@ -108,32 +141,60 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
                     public void onNothingSelected(android.widget.AdapterView<?> parent) {}
                 });
         page.addView(formats);
+
+        optionsCard = new MaterialCardView(this);
+        optionsCard.setRadius(Ui.dp(this, 16));
+        optionsCard.setCardElevation(0f);
+        optionsCard.setStrokeWidth(0);
+        optionsCard.setCardBackgroundColor(
+                Ui.color(this, com.google.android.material.R.attr.colorSurfaceContainer));
+        LinearLayout optionsBody = new LinearLayout(this);
+        optionsBody.setOrientation(LinearLayout.VERTICAL);
+        optionsBody.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 2));
+        optionsCard.addView(optionsBody, new FrameLayout.LayoutParams(-1, -2));
+
         if (host != null) {
-            Ui.gap(this, page, 8);
-            rememberSite = new com.google.android.material.checkbox.MaterialCheckBox(this);
+            rememberSite = new MaterialCheckBox(this);
             rememberSite.setId(R.id.video_remember_site);
             rememberSite.setText(getString(R.string.remember_for_site, host));
-            rememberSite.setTextColor(getColor(R.color.ink));
-            rememberSite.setTextSize(14);
+            TextViewCompat.setTextAppearance(rememberSite, Ui.Type.BODY_MEDIUM.styleRes);
+            rememberSite.setTextColor(Ui.color(this, Ui.INK));
             rememberSite.setChecked(false);
-            page.addView(rememberSite);
+            optionsBody.addView(rememberSite);
         }
-        editBeforeShare = new com.google.android.material.checkbox.MaterialCheckBox(this);
+        editBeforeShare = new MaterialCheckBox(this);
         editBeforeShare.setId(R.id.edit_before_share);
-        editBeforeShare.setText("Trim or fit to size before sharing");
-        page.addView(editBeforeShare);
-        download = Ui.button(this, R.string.download_video, true);
+        editBeforeShare.setText(R.string.edit_before_share_label);
+        TextViewCompat.setTextAppearance(editBeforeShare, Ui.Type.BODY_MEDIUM.styleRes);
+        editBeforeShare.setTextColor(Ui.color(this, Ui.INK));
+        optionsBody.addView(editBeforeShare);
+
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+        cardParams.topMargin = Ui.dp(this, 8);
+        page.addView(optionsCard, cardParams);
+
+        download =
+                Ui.button(
+                        this,
+                        R.string.download_video,
+                        Ui.ButtonStyle.FILLED,
+                        R.drawable.ic_download);
         download.setId(R.id.video_download);
         download.setOnClickListener(v -> download());
-        Ui.gap(this, page, 16);
+        Ui.gap(this, page, 12);
         page.addView(download, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(this, page, 8);
-        Button shareClean = Ui.button(this, R.string.share_clean_link, false);
+        Button shareClean =
+                Ui.button(
+                        this,
+                        R.string.share_clean_link,
+                        Ui.ButtonStyle.TONAL,
+                        R.drawable.ic_link);
         shareClean.setId(R.id.video_share_clean_link);
         shareClean.setOnClickListener(v -> shareCleanLink());
         page.addView(shareClean, new LinearLayout.LayoutParams(-1, -2));
-        Ui.gap(this, page, 8);
-        Button cancel = Ui.button(this, R.string.cancel, false);
+        Ui.gap(this, page, 4);
+        Button cancel = Ui.button(this, R.string.cancel, Ui.ButtonStyle.TEXT);
         cancel.setOnClickListener(v -> finish());
         page.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
         choices.setOnCheckedChangeListener(
@@ -164,10 +225,17 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
             lookup = null;
         }
         formats.setVisibility(custom ? View.VISIBLE : View.GONE);
-        editBeforeShare.setVisibility(quality.isAudioOnly() ? View.GONE : View.VISIBLE);
+        boolean hideEdit = quality.isAudioOnly();
+        editBeforeShare.setVisibility(hideEdit ? View.GONE : View.VISIBLE);
+        optionsCard.setVisibility(host == null && hideEdit ? View.GONE : View.VISIBLE);
         download.setText(quality.isAudioOnly() ? R.string.download_audio : R.string.download_video);
         download.setEnabled(!custom);
-        status.setText(custom ? R.string.video_format_loading : R.string.video_preset_hint);
+        formatCallout.set(
+                this,
+                Ui.Tone.NEUTRAL,
+                R.drawable.ic_info,
+                null,
+                getString(custom ? R.string.video_format_loading : R.string.video_preset_hint));
         if (custom) {
             if (lookup == null) lookup = newLookup();
             lookup.attach(this);
@@ -197,19 +265,26 @@ public class VideoQualityActivity extends SheetActivity implements VideoExtracto
     public void ready(VideoExtractor.FormatLookup result) {
         if (isFinishing() || quality != VideoQuality.CUSTOM) return;
         if (result.error != null || result.formats == null || result.formats.isEmpty()) {
-            status.setText(
+            formatCallout.set(
+                    this,
+                    Ui.Tone.ERROR,
+                    R.drawable.ic_error,
+                    null,
                     result.error == null ? getString(R.string.video_formats_empty) : result.error);
             formats.setVisibility(View.GONE);
             download.setEnabled(false);
             return;
         }
         int selected = Math.min(selectedFormat, result.formats.size() - 1);
-        formats.setAdapter(
-                new ArrayAdapter<>(
-                        this, android.R.layout.simple_spinner_dropdown_item, result.formats));
+        Ui.setPickerItems(this, formats, result.formats);
         formats.setSelection(Math.max(0, selected));
         formats.setVisibility(View.VISIBLE);
-        status.setText(R.string.video_format_hint);
+        formatCallout.set(
+                this,
+                Ui.Tone.ACCENT,
+                R.drawable.ic_check,
+                null,
+                getString(R.string.video_format_hint));
         download.setEnabled(true);
     }
 

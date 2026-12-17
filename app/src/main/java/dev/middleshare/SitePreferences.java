@@ -2,11 +2,16 @@ package dev.middleshare;
 
 import android.app.Activity;
 import android.content.DialogInterface;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 
 import androidx.appcompat.app.AlertDialog;
+
+import com.google.android.material.textfield.TextInputLayout;
 
 /** Owns the site preference dialogs; persistent settings remain in Settings. */
 final class SitePreferences {
@@ -45,7 +50,7 @@ final class SitePreferences {
                                                         : Settings.getVideoQuality(activity, h)
                                                                 .label))
                         .toArray(String[]::new);
-        var builder = Ui.dialog(activity).setTitle(R.string.site_preferences);
+        var builder = Ui.dialog(activity, R.drawable.ic_tune).setTitle(R.string.site_preferences);
         if (hosts.isEmpty()) builder.setMessage(R.string.no_site_preferences);
         else builder.setItems(labels, (dialog, which) -> editSite(hosts.get(which)));
         builder.setPositiveButton(R.string.add_site, (dialog, which) -> editSite(null))
@@ -58,35 +63,38 @@ final class SitePreferences {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(
                 Ui.dp(activity, 24), Ui.dp(activity, 12), Ui.dp(activity, 24), Ui.dp(activity, 8));
-        form.addView(
-                Ui.text(
+        Ui.callout(
+                activity,
+                form,
+                View.NO_ID,
+                R.drawable.ic_info,
+                null,
+                activity.getString(R.string.site_override_note),
+                Ui.Tone.NEUTRAL);
+        Ui.gap(activity, form, 14);
+
+        TextInputLayout domainLayout =
+                Ui.textField(
                         activity,
-                        "This site's quality overrides your default. Other sites keep using the"
-                                + " default.",
-                        14,
-                        Ui.MUTED,
-                        false));
-        Ui.gap(activity, form, 16);
-        EditText domain = new EditText(activity);
-        domain.setId(R.id.video_domain);
-        domain.setSingleLine(true);
-        domain.setInputType(
-                android.text.InputType.TYPE_CLASS_TEXT
-                        | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        domain.setHint(R.string.domain_hint);
-        domain.setTextColor(activity.getColor(R.color.ink));
-        domain.setHintTextColor(activity.getColor(R.color.muted));
-        domain.setContentDescription("Website domain");
-        Ui.field(activity, domain);
+                        R.id.video_domain_layout,
+                        R.id.video_domain,
+                        activity.getString(R.string.domain_hint),
+                        null,
+                        InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText domain = domainLayout.findViewById(R.id.video_domain);
+        domain.setContentDescription(activity.getString(R.string.site_domain_cd));
         if (existingHost != null) domain.setText(existingHost);
-        form.addView(domain);
+        form.addView(domainLayout, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(activity, form, 12);
+
         String[] optionLabels = new String[SITE_QUALITIES.length + 1];
         for (int i = 0; i < SITE_QUALITIES.length; i++) {
             optionLabels[i] = SITE_QUALITIES[i].label;
         }
         optionLabels[SITE_QUALITIES.length] = activity.getString(R.string.site_clean_link_only);
-        Spinner quality = Ui.picker(activity, optionLabels, "Site video quality");
+        Spinner quality =
+                Ui.picker(
+                        activity, optionLabels, activity.getString(R.string.site_quality_cd));
         quality.setId(R.id.video_domain_quality);
         if (existingHost != null) {
             if (Settings.isCleanLinkOnly(activity, existingHost)) {
@@ -97,46 +105,51 @@ final class SitePreferences {
                     if (SITE_QUALITIES[i] == saved) quality.setSelection(i);
             }
         }
-        form.addView(quality);
+        form.addView(quality, new LinearLayout.LayoutParams(-1, -2));
+
         var builder =
-                Ui.dialog(activity)
+                Ui.dialog(activity, R.drawable.ic_tune)
                         .setTitle(existingHost == null ? R.string.add_site : R.string.edit_site)
                         .setView(form)
                         .setPositiveButton(R.string.save, null)
                         .setNegativeButton(R.string.cancel, null);
-        if (existingHost != null)
+        if (existingHost != null) {
             builder.setNeutralButton(
                     R.string.remove,
                     (d, which) -> {
                         Settings.clearVideoQuality(activity, existingHost);
                         notifyChanged();
                     });
+        }
         AlertDialog dialog = builder.create();
         dialog.setOnShowListener(
-                d ->
-                        dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-                                .setOnClickListener(
-                                        v -> {
-                                            try {
-                                                int pos = quality.getSelectedItemPosition();
-                                                if (pos == SITE_QUALITIES.length) {
-                                                    Settings.saveSiteCleanLinkOnly(
-                                                            activity,
-                                                            existingHost,
-                                                            domain.getText().toString());
-                                                } else {
-                                                    Settings.saveSiteQuality(
-                                                            activity,
-                                                            existingHost,
-                                                            domain.getText().toString(),
-                                                            SITE_QUALITIES[pos]);
-                                                }
-                                                notifyChanged();
-                                                dialog.dismiss();
-                                            } catch (IllegalArgumentException error) {
-                                                domain.setError(error.getMessage());
+                d -> {
+                    Button remove = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+                    if (remove != null) remove.setTextColor(Ui.color(activity, Ui.ERROR));
+                    dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+                            .setOnClickListener(
+                                    v -> {
+                                        try {
+                                            int pos = quality.getSelectedItemPosition();
+                                            if (pos == SITE_QUALITIES.length) {
+                                                Settings.saveSiteCleanLinkOnly(
+                                                        activity,
+                                                        existingHost,
+                                                        domain.getText().toString());
+                                            } else {
+                                                Settings.saveSiteQuality(
+                                                        activity,
+                                                        existingHost,
+                                                        domain.getText().toString(),
+                                                        SITE_QUALITIES[pos]);
                                             }
-                                        }));
+                                            notifyChanged();
+                                            dialog.dismiss();
+                                        } catch (IllegalArgumentException error) {
+                                            domainLayout.setError(error.getMessage());
+                                        }
+                                    });
+                });
         dialog.show();
     }
 

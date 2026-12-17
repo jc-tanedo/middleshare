@@ -1,7 +1,8 @@
-${prerelease_notice}MiddleShare ${version} makes it easier to install and update the optional video helper.
+${prerelease_notice}MiddleShare ${version} refreshes the interface with deeper Material 3 adherence, polished callouts, bottom-sheet drawers, dialog popups, and optional Android 12+ dynamic wallpaper colors.
 
-- Add MiddleShare and MiddleShare Video to Obtainium separately using the [README download links](https://github.com/jc-tanedo/middleshare/blob/v${version}/README.md#download). The main link selects the lightweight core APK. The video link filters for device-specific helper builds.
-- In the app, choose **Add video helper to Obtainium** or **Download APK for this device**. Direct downloads match the main app’s release and select a compatible architecture, with a universal fallback. If Obtainium is unavailable, the prompt opens the APK download.
+- **Theme & color polish:** Expanded Sage Light and Nord Dark tonal roles, full edge-to-edge system bars, and an opt-in **Dynamic colors** switch in App & info.
+- **Drawers & callouts:** `28dp` bottom-sheet corners, smooth slide transitions, a swipe-down drag handle, persistent sheet headers across progress/add-on/error states, and tonal info, accent, and error callouts.
+- **Dialogs & secondary screens:** `TextInputLayout` outlined text fields with inline validation and clear buttons, styled dropdown menus, snug favorite-app picker sizing, pinned top app bars (`About`, `View downloads`, `Edit video`), and Material 3 sliders and status pills.
 
 Install **middleshare-${version}.apk** for lightweight, offline image conversion and clean-link sharing.
 

@@ -158,6 +158,18 @@ final class Settings {
         prefs(context).edit().putString("theme", theme.name()).apply();
     }
 
+    static boolean isDynamicColorAvailable() {
+        return com.google.android.material.color.DynamicColors.isDynamicColorAvailable();
+    }
+
+    static boolean isDynamicColor(Context context) {
+        return prefs(context).getBoolean("dynamic_color", false);
+    }
+
+    static void setDynamicColor(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean("dynamic_color", enabled).apply();
+    }
+
     static Format getFormat(Context context) {
         String value = prefs(context).getString("format", Format.JPEG.name());
         try {

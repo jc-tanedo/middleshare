@@ -53,4 +53,10 @@
     <item name="favorite_add" type="id" />
     <item name="favorites_list" type="id" />
     <item name="preserve_animated_webp_switch" type="id" />
+    <item name="top_app_bar" type="id" />
+    <item name="dynamic_color_switch" type="id" />
+    <item name="sheet_drag_handle" type="id" />
+    <item name="sheet_callout" type="id" />
+    <item name="paste_link_layout" type="id" />
+    <item name="video_domain_layout" type="id" />
 </resources>

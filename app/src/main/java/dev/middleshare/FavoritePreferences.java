@@ -20,9 +20,9 @@ final class FavoritePreferences {
                 section,
                 activity.getString(R.string.favorite_title),
                 activity.getString(R.string.favorite_description));
-        TextView current = Ui.text(activity, "", 15, Ui.ACCENT, true);
+        TextView current = Ui.pill(activity, "", Ui.Tone.NEUTRAL, 0);
         current.setId(R.id.favorite_status);
-        section.addView(current);
+        section.addView(current, new LinearLayout.LayoutParams(-2, -2));
         Ui.gap(activity, section, 8);
 
         LinearLayout list = new LinearLayout(activity);
@@ -30,16 +30,31 @@ final class FavoritePreferences {
         list.setOrientation(LinearLayout.VERTICAL);
         section.addView(list);
 
-        Ui.gap(activity, section, 8);
-        Button choose = Ui.button(activity, R.string.favorite_choose, false);
+        Ui.gap(activity, section, 10);
+        Button choose =
+                Ui.button(
+                        activity,
+                        R.string.favorite_choose,
+                        Ui.ButtonStyle.OUTLINED,
+                        R.drawable.ic_star);
         choose.setId(R.id.favorite_choose);
         section.addView(choose, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(activity, section, 8);
-        Button add = Ui.button(activity, R.string.favorite_add, false);
+        Button add =
+                Ui.button(
+                        activity,
+                        R.string.favorite_add,
+                        Ui.ButtonStyle.OUTLINED,
+                        R.drawable.ic_share);
         add.setId(R.id.favorite_add);
         section.addView(add, new LinearLayout.LayoutParams(-1, -2));
-        Ui.gap(activity, section, 8);
-        Button clear = Ui.button(activity, R.string.favorite_clear, false);
+        Ui.gap(activity, section, 4);
+        Button clear =
+                Ui.button(
+                        activity,
+                        R.string.favorite_clear,
+                        Ui.ButtonStyle.ERROR_TEXT,
+                        R.drawable.ic_delete);
         clear.setId(R.id.favorite_clear);
         section.addView(clear, new LinearLayout.LayoutParams(-1, -2));
 
@@ -48,10 +63,21 @@ final class FavoritePreferences {
                 () -> {
                     List<ComponentName> favorites = Settings.getFavorites(activity);
                     ComponentName primary = favorites.isEmpty() ? null : favorites.get(0);
-                    current.setText(
-                            primary == null
-                                    ? activity.getString(R.string.favorite_none)
-                                    : ShareDestinations.label(activity, primary));
+                    if (primary == null) {
+                        Ui.stylePill(
+                                activity,
+                                current,
+                                activity.getString(R.string.favorite_none),
+                                Ui.Tone.NEUTRAL,
+                                0);
+                    } else {
+                        Ui.stylePill(
+                                activity,
+                                current,
+                                ShareDestinations.label(activity, primary),
+                                Ui.Tone.ACCENT,
+                                R.drawable.ic_star);
+                    }
                     list.removeAllViews();
                     for (ComponentName target : favorites) {
                         String label = ShareDestinations.label(activity, target);
@@ -59,11 +85,16 @@ final class FavoritePreferences {
                                 activity,
                                 list,
                                 View.NO_ID,
-                                "Profile · " + label,
+                                activity.getString(R.string.favorite_profile_row, label),
                                 FavoriteProfile.summary(activity, target),
                                 v -> FavoriteProfile.edit(activity, target, refreshRef[0]));
                         if (!target.equals(primary)) {
-                            Button remove = Ui.button(activity, R.string.remove, false);
+                            Button remove =
+                                    Ui.button(
+                                            activity,
+                                            R.string.remove,
+                                            Ui.ButtonStyle.ERROR_TEXT,
+                                            R.drawable.ic_delete);
                             remove.setContentDescription(
                                     activity.getString(R.string.favorite_remove_cd, label));
                             remove.setOnClickListener(
@@ -72,7 +103,7 @@ final class FavoritePreferences {
                                         FavoriteShortcuts.sync(activity);
                                         refreshRef[0].run();
                                     });
-                            list.addView(remove);
+                            list.addView(remove, new LinearLayout.LayoutParams(-2, -2));
                         }
                     }
                     add.setVisibility(
@@ -101,47 +132,47 @@ final class FavoritePreferences {
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(
-                Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 20), Ui.dp(activity, 8));
-        content.addView(
-                Ui.text(
-                        activity,
-                        activity.getString(append ? R.string.favorite_add : R.string.favorite_choose),
-                        22,
-                        Ui.INK,
-                        true));
-        Ui.gap(activity, content, 16);
+                Ui.dp(activity, 16), Ui.dp(activity, 12), Ui.dp(activity, 16), Ui.dp(activity, 4));
         GridView grid = new GridView(activity);
         grid.setId(R.id.favorite_grid);
         grid.setNumColumns(GridView.AUTO_FIT);
-        grid.setColumnWidth(
-                Ui.dp(
-                        activity,
-                        activity.getResources().getConfiguration().fontScale > 1.2f ? 128 : 96));
+        int colWidthDp = activity.getResources().getConfiguration().fontScale > 1.2f ? 128 : 96;
+        grid.setColumnWidth(Ui.dp(activity, colWidthDp));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setHorizontalSpacing(Ui.dp(activity, 8));
         grid.setVerticalSpacing(Ui.dp(activity, 8));
         grid.setClipToPadding(false);
         grid.setAdapter(new FavoriteAppsAdapter(activity, apps));
-        int height =
+        var metrics = activity.getResources().getDisplayMetrics();
+        int maxHeight =
                 Math.min(
                         Ui.dp(activity, 480),
-                        Math.max(
-                                Ui.dp(activity, 96),
-                                activity.getResources().getDisplayMetrics().heightPixels
-                                        - Ui.dp(activity, 200)));
+                        Math.max(Ui.dp(activity, 96), metrics.heightPixels - Ui.dp(activity, 200)));
+        int innerWidthDp =
+                Math.max(120, Math.min(Math.round(metrics.widthPixels / metrics.density) - 128, 640));
+        int cols = Math.max(1, innerWidthDp / (colWidthDp + 8));
+        int rows = Math.max(1, (apps.size() + cols - 1) / cols);
+        int contentHeight =
+                rows * Ui.dp(activity, 136) + Math.max(0, rows - 1) * Ui.dp(activity, 8);
+        int height = Math.min(maxHeight, Math.max(Ui.dp(activity, 120), contentHeight));
         if (apps.isEmpty()) {
-            content.addView(
-                    Ui.text(
-                            activity,
-                            activity.getString(R.string.favorite_no_apps),
-                            16,
-                            Ui.MUTED,
-                            false));
+            Ui.callout(
+                    activity,
+                    content,
+                    View.NO_ID,
+                    R.drawable.ic_info,
+                    null,
+                    activity.getString(R.string.favorite_no_apps),
+                    Ui.Tone.NEUTRAL);
         } else {
             content.addView(grid, new LinearLayout.LayoutParams(-1, height));
         }
         AlertDialog shown =
-                Ui.dialog(activity).setView(content).setNegativeButton(R.string.cancel, null).create();
+                Ui.dialog(activity, R.drawable.ic_star)
+                        .setTitle(append ? R.string.favorite_add : R.string.favorite_choose)
+                        .setView(content)
+                        .setNegativeButton(R.string.cancel, null)
+                        .create();
         grid.setOnItemClickListener(
                 (parent, view, which, id) -> {
                     var entry = apps.get(which);
